@@ -61,15 +61,15 @@ local config = {
 	aimmode = "Hold",
 	aimmethod = "CFrame",
 	targetlogic = "TeamBase",
-	wallcheck = true,
-	part = "Random",
+	wallcheck = false,
+	part = "Head",
 	stickyaim = false,
 	stickytime = 0.2,
 	aimshake = 0,
 	smooth3d = 0.53,
 	smooth2d = 0.25,
 	threshold2d = 50,
-	fov = true,
+	fov = false,
 	fovangle = 48,
 	fovthick = 2,
 	fovtrans = 0.5,
@@ -118,7 +118,7 @@ local esp_cfg = {
 }
 
 local cross = {
-	on = true,
+	on = false,
 	size = 12,
 	gap = 8,
 	dotsize = 1,
@@ -1909,7 +1909,7 @@ end)
 
 Menu:Notify({
 	Title = "NeverStress",
-	Content = "Yan DEV XD (vibecoded)",
+	Content = "Yan DEV XD",
 	Type = "Success",
 	Duration = 4,
 })
