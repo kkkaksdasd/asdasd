@@ -1,334 +1,1915 @@
----@diagnostic disable: unused-function, unused-local
-loadstring(game:HttpGet('https://raw.githubusercontent.com/drillygzzly/Roblox-UI-Libs/main/Yun%20V2%20Lib/Yun%20V2%20Lib%20Source.lua'))()
+-- language: Luau, file: neverstress_armenta_bbox_perf.lua, target: Roblox Client
 
-local notif = loadstring(game:HttpGet("https://raw.githubusercontent.com/insanedude59/notiflib/main/main"))()
+if getgenv then
+	if getgenv().__NeverStressArmenta then
+		pcall(function()
+			getgenv().__NeverStressArmenta:Destroy()
+		end)
+	end
+end
 
-
-notif:Notification("MIRADEHACK","So a cachorrada","GothamSemibold","Gotham",5) -- title: <string> description: <string> title font: <string> description font: <string> notification show time: <number>
-
-local Library = initLibrary()
-local Window = Library:Load({name = "a nata dos cheats", sizeX = 425, sizeY = 512, color = Color3.fromRGB(255, 255, 255)})
-
-local Tab = Window:Tab("Aiming")
-local Tab2 = Window:Tab("Visuals")
-
-local Aimingsec1 = Tab:Section{name = "Aim Assist", column = 1}
-local Visualssec1 = Tab2:Section{name = "Wallhacks", column = 1}
-
--- 📦 Serviços do Roblox
-local Camera = workspace.CurrentCamera
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local LocalPlayer = Players.LocalPlayer
-local Space = game:GetService("Workspace")
+local Workspace = game:GetService("Workspace")
 
--- ⚙️ Configurações do Aimbot
-local AimbotEnabled = false
-local AimPart = "Head"
-local Smoothing = 3
-local FOVSize = 100
-local FOVVisible = true
-local AimbotKey = Enum.KeyCode.E -- Tecla padrão (E)
-local HoldingKey = false
+local lp = Players.LocalPlayer
+local cam = Workspace.CurrentCamera
+if not lp then return end
 
--- Lista de teclas e botões do mouse para ativar o Aimbot
-local AvailableKeys = {
-    ["E"] = Enum.KeyCode.E,
-    ["Q"] = Enum.KeyCode.Q,
-    ["R"] = Enum.KeyCode.R,
-    ["F"] = Enum.KeyCode.F,
-    ["T"] = Enum.KeyCode.T,
-    ["G"] = Enum.KeyCode.G,
-    ["V"] = Enum.KeyCode.V,
-    ["X"] = Enum.KeyCode.X,
-    ["Z"] = Enum.KeyCode.Z,
-    ["C"] = Enum.KeyCode.C,
-    ["Mouse1"] = Enum.UserInputType.MouseButton1, -- Botão esquerdo
-    ["Mouse2"] = Enum.UserInputType.MouseButton2  -- Botão direito
-}
+local LIB_URL = "https://raw.githubusercontent.com/Xyraniz/VaultUI/refs/heads/main/Libraries/Armenta-Lib/source.lua"
+local FyyUI = loadstring(game:HttpGet(LIB_URL))()
 
--- Criar o círculo do FOV
-local FOVCircle = Drawing.new("Circle")
-FOVCircle.Color = Color3.fromRGB(255, 255, 255)
-FOVCircle.Thickness = 1
-FOVCircle.Transparency = 0.5
-FOVCircle.NumSides = 64
-FOVCircle.Filled = false
-FOVCircle.Radius = FOVSize
-FOVCircle.Visible = FOVVisible
+local Menu = FyyUI.Menu({
+	Title = "DEV NeverStress",
+	Theme = "Violet",
+	Size = UDim2.fromOffset(700, 470),
+	MinSize = Vector2.new(440, 340),
+	MaxSize = Vector2.new(920, 640),
+	Resizable = true,
+	Shadow = true,
+	HasOutline = true,
+	Responsive = true,
+	Scale = 1,
+	Stats = {
+		Enabled = true,
+		TabName = "Overview",
+		TabIcon = "layout-dashboard",
+		ShowProfile = true,
+		ShowGame = true,
+		ShowServer = true,
+		ShowSupport = true,
+	},
+	Support = {
+		Title = "NeverStress Menu",
+		Description = "Combat, Visuals, Movement, Interface and Config profiles.",
+		ButtonText = "Discord",
+		Discord = "yf1q",
+		ButtonIcon = "github",
+	},
+})
 
-local function GetClosestPlayer()
-    local Target = nil
-    local MaxDist = FOVSize
-
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
-            local TargetPart = player.Character:FindFirstChild(AimPart)
-            if TargetPart then
-                local ScreenPos, OnScreen = Camera:WorldToScreenPoint(TargetPart.Position)
-                if OnScreen then
-                    local Distance = (Vector2.new(UserInputService:GetMouseLocation().X, UserInputService:GetMouseLocation().Y) - Vector2.new(ScreenPos.X, ScreenPos.Y)).Magnitude
-                    if Distance < MaxDist then
-                        MaxDist = Distance
-                        Target = player
-                    end
-                end
-            end
-        end
-    end
-    return Target
+if getgenv then
+	getgenv().__NeverStressArmenta = Menu
 end
 
--- Eventos para detectar quando a tecla ou botão do mouse é pressionado/solto
-UserInputService.InputBegan:Connect(function(input)
-    if input.KeyCode == AimbotKey or input.UserInputType == AimbotKey then
-        HoldingKey = true
-    end
+-- ==========================================
+-- CONFIGURAÇÕES E ESTADO
+-- ==========================================
+local config = {
+	aimbot = false,
+	aimmode = "Hold",
+	aimmethod = "CFrame",
+	targetlogic = "TeamBase",
+	wallcheck = true,
+	part = "Random",
+	stickyaim = false,
+	stickytime = 0.2,
+	aimshake = 0,
+	smooth3d = 0.53,
+	smooth2d = 0.25,
+	threshold2d = 50,
+	fov = true,
+	fovangle = 48,
+	fovthick = 2,
+	fovtrans = 0.5,
+	fovcolor = Color3.fromRGB(255, 255, 255),
+	maxdist = 500,
+	prediction = 0,
+	aimkey = Enum.UserInputType.MouseButton2,
+	togglekey = Enum.KeyCode.P,
+	fly = false,
+	flymethod = "CFrame",
+	flyspeed = 100,
+	flysmooth = 0.3,
+	spin = false,
+	spinmethod = "CFrame",
+	spinspeed = 30,
+}
+
+local player = {
+	ws_on = false,
+	ws_value = 16,
+	default_walk = 16,
+	ws_method = "Vector",
+	ws_methods = { "Vector", "CFrame", "BodyVelocity", "AlignPosition" },
+	ws_conn = nil,
+	ws_bv = nil,
+	ws_align = nil,
+	ws_attach = nil,
+}
+
+local esp_cfg = {
+	enabled = false,
+	skeleton = false,
+	boxes = false,
+	healthbar = false,
+	tracers = false,
+	names = true,
+	healthtext = true,
+	teamcheck = true,
+	use_vis_colors = true,
+	maxdist = 500,
+	thickness = 1.5,
+	vis_color = Color3.fromRGB(0, 255, 0),
+	hid_color = Color3.fromRGB(255, 0, 0),
+	tracer_color = Color3.fromRGB(255, 255, 255),
+	name_color = Color3.fromRGB(255, 255, 255),
+}
+
+local cross = {
+	on = true,
+	size = 12,
+	gap = 8,
+	dotsize = 1,
+	color = Color3.fromRGB(255, 255, 255),
+	outline = false,
+	outlinecolor = Color3.fromRGB(0, 0, 0),
+}
+
+local has_drawing = (type(Drawing) == "table" and type(Drawing.new) == "function")
+local function safe_drawing_new(kind)
+	if not has_drawing then
+		return setmetatable({ Visible = false }, {
+			__index = function() return function() end end,
+			__newindex = function() end,
+		})
+	end
+	local ok, obj = pcall(Drawing.new, kind)
+	if ok and obj then return obj end
+	return setmetatable({ Visible = false }, {
+		__index = function() return function() end end,
+		__newindex = function() end,
+	})
+end
+
+local all_drawings = {}
+local all_connections = {}
+
+local function track_drawing(obj)
+	table.insert(all_drawings, obj)
+	return obj
+end
+
+local function track_conn(conn)
+	if conn then
+		table.insert(all_connections, conn)
+	end
+	return conn
+end
+
+local fovcircle = track_drawing(safe_drawing_new("Circle"))
+fovcircle.Thickness = config.fovthick
+fovcircle.Transparency = config.fovtrans
+fovcircle.Filled = false
+fovcircle.Visible = false
+fovcircle.Color = config.fovcolor
+
+local chlines = {
+	top = track_drawing(safe_drawing_new("Line")),
+	bottom = track_drawing(safe_drawing_new("Line")),
+	left = track_drawing(safe_drawing_new("Line")),
+	right = track_drawing(safe_drawing_new("Line")),
+}
+local chdot = track_drawing(safe_drawing_new("Circle"))
+local choutline = {
+	top = track_drawing(safe_drawing_new("Line")),
+	bottom = track_drawing(safe_drawing_new("Line")),
+	left = track_drawing(safe_drawing_new("Line")),
+	right = track_drawing(safe_drawing_new("Line")),
+}
+
+local aim_target_part = nil
+local aim_target_char = nil
+local targettime = 0
+local fovradius = 0
+local fovradius_sq = 0
+local last_fov_vp_x, last_fov_vp_y, last_fov_angle = -1, -1, -1
+local screen_center = Vector2.zero
+
+local ch_dirty = true
+local prev_ch = {
+	on = nil, vp_x = -1, vp_y = -1,
+	size = -1, gap = -1, dotsize = -1,
+	outline = nil, color = nil, outlinecolor = nil,
+}
+
+local body_parts = {
+	"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
+	"LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+	"LeftHand", "RightHand", "LeftUpperLeg", "RightUpperLeg",
+	"LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
+}
+
+local BonesR15 = {
+	{ "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
+	{ "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
+	{ "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" }, { "RightLowerArm", "RightHand" },
+	{ "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" },
+	{ "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
+}
+
+local BonesR6 = {
+	{ "Head", "Torso" }, { "Torso", "Left Arm" }, { "Torso", "Right Arm" },
+	{ "Torso", "Left Leg" }, { "Torso", "Right Leg" },
+}
+
+local BBOX_OFFSETS = {
+	Vector3.new(-0.5, -0.5, -0.5),
+	Vector3.new(0.5, -0.5, -0.5),
+	Vector3.new(-0.5, 0.5, -0.5),
+	Vector3.new(0.5, 0.5, -0.5),
+	Vector3.new(-0.5, -0.5, 0.5),
+	Vector3.new(0.5, -0.5, 0.5),
+	Vector3.new(-0.5, 0.5, 0.5),
+	Vector3.new(0.5, 0.5, 0.5),
+}
+
+local ray_params = RaycastParams.new()
+ray_params.FilterType = Enum.RaycastFilterType.Exclude
+ray_params.IgnoreWater = true
+local ray_filter = { nil, nil, nil }
+
+local function refresh_ray_filter()
+	ray_filter[1] = lp.Character
+	ray_filter[3] = cam
+	ray_params.FilterDescendantsInstances = ray_filter
+end
+refresh_ray_filter()
+
+local function is_part_visible(part, character)
+	if not part or not character or not lp.Character then return false end
+	ray_filter[1] = lp.Character
+	ray_filter[2] = character
+	ray_filter[3] = cam
+	ray_params.FilterDescendantsInstances = ray_filter
+	local origin = cam.CFrame.Position
+	return Workspace:Raycast(origin, part.Position - origin, ray_params) == nil
+end
+
+-- ==========================================
+-- TARGET LOGIC & ESP CONTAINERS
+-- ==========================================
+local esp_containers = {}
+local char_cache = {}
+local esp_player_conns = {}
+
+local function get_char_parts(plr)
+	local char = plr.Character
+	if not char then
+		char_cache[plr] = nil
+		return nil
+	end
+
+	local cached = char_cache[plr]
+	if cached and cached.char == char and cached.hrp.Parent and cached.head.Parent and cached.hum.Parent then
+		return cached
+	end
+
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+	local head = char:FindFirstChild("Head")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not head or not hum then
+		char_cache[plr] = nil
+		return nil
+	end
+
+	local is_r15 = hum.RigType == Enum.HumanoidRigType.R15
+	cached = {
+		char = char,
+		hrp = hrp,
+		head = head,
+		hum = hum,
+		is_r15 = is_r15,
+		bones = is_r15 and BonesR15 or BonesR6,
+		bone_count = is_r15 and 14 or 5,
+		last_bbox_tick = 0,
+		bbox_cf = nil,
+		bbox_sz = nil,
+	}
+	char_cache[plr] = cached
+	return cached
+end
+
+local function refresh_char_bbox(parts, now)
+	if (now - parts.last_bbox_tick) >= 0.05 or not parts.bbox_cf then
+		parts.last_bbox_tick = now
+		local ok, cf, sz = pcall(function()
+			return parts.char:GetBoundingBox()
+		end)
+		if ok and cf and sz then
+			parts.bbox_cf = cf
+			parts.bbox_sz = sz
+		else
+			parts.bbox_cf = parts.hrp.CFrame
+			parts.bbox_sz = Vector3.new(4, 5, 2)
+		end
+	end
+end
+
+local function is_enemy_logic(plr, mode)
+	if mode == "Everyone" or mode == "FFA" then
+		return true
+	end
+	if mode == "TeamBase" then
+		if lp.Team and plr.Team and lp.Team == plr.Team then
+			return false
+		end
+		if lp.TeamColor and plr.TeamColor and lp.TeamColor == plr.TeamColor and lp.TeamColor.Name ~= "White" then
+			return false
+		end
+		local lpTeamAttr = lp:GetAttribute("Team")
+		local plrTeamAttr = plr:GetAttribute("Team")
+		if lpTeamAttr ~= nil and plrTeamAttr ~= nil and lpTeamAttr == plrTeamAttr then
+			return false
+		end
+	end
+	return true
+end
+
+local function hide_esp_visuals(container)
+	if container.Box.Visible then container.Box.Visible = false end
+	if container.HealthBarBG.Visible then container.HealthBarBG.Visible = false end
+	if container.HealthBar.Visible then container.HealthBar.Visible = false end
+	if container.Tracer.Visible then container.Tracer.Visible = false end
+	if container.Name.Visible then container.Name.Visible = false end
+	if container.HealthText.Visible then container.HealthText.Visible = false end
+	for _, l in ipairs(container.Skeleton) do
+		if l.Visible then l.Visible = false end
+	end
+end
+
+local function remove_esp(plr)
+	char_cache[plr] = nil
+	local conns = esp_player_conns[plr]
+	if conns then
+		for _, c in ipairs(conns) do
+			if c and c.Connected then c:Disconnect() end
+		end
+		esp_player_conns[plr] = nil
+	end
+
+	local container = esp_containers[plr]
+	if container then
+		for _, l in ipairs(container.Skeleton) do
+			pcall(function() l:Remove() end)
+		end
+		for _, key in ipairs({ "Box", "HealthBarBG", "HealthBar", "Tracer", "Name", "HealthText" }) do
+			local obj = container[key]
+			if obj then
+				pcall(function() obj:Remove() end)
+			end
+		end
+		esp_containers[plr] = nil
+	end
+end
+
+local function create_esp(plr)
+	if plr == lp or esp_containers[plr] then return end
+
+	local skeleton = {}
+	for i = 1, 14 do
+		local line = track_drawing(safe_drawing_new("Line"))
+		line.Thickness = esp_cfg.thickness
+		line.Visible = false
+		skeleton[i] = line
+	end
+
+	local box = track_drawing(safe_drawing_new("Square"))
+	box.Thickness = esp_cfg.thickness
+	box.Filled = false
+	box.Visible = false
+
+	local hp_bg = track_drawing(safe_drawing_new("Square"))
+	hp_bg.Filled = true
+	hp_bg.Color = Color3.fromRGB(15, 15, 15)
+	hp_bg.Visible = false
+
+	local hp_bar = track_drawing(safe_drawing_new("Square"))
+	hp_bar.Filled = true
+	hp_bar.Visible = false
+
+	local tracer = track_drawing(safe_drawing_new("Line"))
+	tracer.Thickness = 1
+	tracer.Visible = false
+
+	local name_txt = track_drawing(safe_drawing_new("Text"))
+	name_txt.Size = 13
+	name_txt.Center = true
+	name_txt.Outline = true
+	name_txt.Color = esp_cfg.name_color
+	name_txt.Visible = false
+
+	local hp_txt = track_drawing(safe_drawing_new("Text"))
+	hp_txt.Size = 12
+	hp_txt.Center = true
+	hp_txt.Outline = true
+	hp_txt.Visible = false
+
+	esp_containers[plr] = {
+		Skeleton = skeleton,
+		Box = box,
+		HealthBarBG = hp_bg,
+		HealthBar = hp_bar,
+		Tracer = tracer,
+		Name = name_txt,
+		HealthText = hp_txt,
+		IsVisibleCached = false,
+		LastVisCheck = 0,
+	}
+end
+
+local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
+	if not esp_cfg.enabled then
+		hide_esp_visuals(container)
+		return
+	end
+
+	local parts = get_char_parts(plr)
+	if not parts or parts.hum.Health <= 0 then
+		hide_esp_visuals(container)
+		return
+	end
+
+	if esp_cfg.teamcheck and not is_enemy_logic(plr, "TeamBase") then
+		hide_esp_visuals(container)
+		return
+	end
+
+	local root_pos = parts.hrp.Position
+	local dx = cam_pos.X - root_pos.X
+	local dy = cam_pos.Y - root_pos.Y
+	local dz = cam_pos.Z - root_pos.Z
+	local dist_sq = dx * dx + dy * dy + dz * dz
+	local max_d = esp_cfg.maxdist
+	if dist_sq > (max_d * max_d) then
+		hide_esp_visuals(container)
+		return
+	end
+
+	local root_s, root_on = cam:WorldToViewportPoint(root_pos)
+	if not root_on or root_s.Z <= 0 then
+		hide_esp_visuals(container)
+		return
+	end
+
+	if esp_cfg.use_vis_colors and (now - container.LastVisCheck) > 0.15 then
+		container.IsVisibleCached = is_part_visible(parts.hrp, parts.char)
+		container.LastVisCheck = now
+	end
+
+	local active_color = (esp_cfg.use_vis_colors and container.IsVisibleCached) and esp_cfg.vis_color or esp_cfg.hid_color
+
+	-- SKELETON ESP
+	if esp_cfg.skeleton then
+		local bones = parts.bones
+		local bone_count = parts.bone_count
+		for i = 1, 14 do
+			local line = container.Skeleton[i]
+			if i <= bone_count then
+				local pair = bones[i]
+				local p1 = parts.char:FindFirstChild(pair[1])
+				local p2 = parts.char:FindFirstChild(pair[2])
+				if p1 and p2 and p1:IsA("BasePart") and p2:IsA("BasePart") then
+					local v1, on1 = cam:WorldToViewportPoint(p1.Position)
+					local v2, on2 = cam:WorldToViewportPoint(p2.Position)
+					if on1 and on2 and v1.Z > 0 and v2.Z > 0 then
+						line.From = Vector2.new(v1.X, v1.Y)
+						line.To = Vector2.new(v2.X, v2.Y)
+						line.Color = active_color
+						line.Thickness = esp_cfg.thickness
+						if not line.Visible then line.Visible = true end
+					elseif line.Visible then
+						line.Visible = false
+					end
+				elseif line.Visible then
+					line.Visible = false
+				end
+			elseif line.Visible then
+				line.Visible = false
+			end
+		end
+	else
+		for _, l in ipairs(container.Skeleton) do
+			if l.Visible then l.Visible = false end
+		end
+	end
+
+	-- BOUNDING BOX 3D PROJETADO (STRETCH & PITCH SAFE)
+	refresh_char_bbox(parts, now)
+	local bcf = parts.bbox_cf
+	local bsz = parts.bbox_sz
+
+	local min_x, max_x = math.huge, -math.huge
+	local min_y, max_y = math.huge, -math.huge
+	local valid_corners = 0
+
+	for i = 1, 8 do
+		local off = BBOX_OFFSETS[i]
+		local world_pt = bcf:PointToWorldSpace(Vector3.new(bsz.X * off.X, bsz.Y * off.Y, bsz.Z * off.Z))
+		local sp, on = cam:WorldToViewportPoint(world_pt)
+		if on and sp.Z > 0 then
+			valid_corners += 1
+			if sp.X < min_x then min_x = sp.X end
+			if sp.X > max_x then max_x = sp.X end
+			if sp.Y < min_y then min_y = sp.Y end
+			if sp.Y > max_y then max_y = sp.Y end
+		end
+	end
+
+	if valid_corners < 2 then
+		hide_esp_visuals(container)
+		return
+	end
+
+	min_x = math.clamp(min_x, -vp_x, vp_x * 2)
+	max_x = math.clamp(max_x, -vp_x, vp_x * 2)
+	min_y = math.clamp(min_y, -vp_y, vp_y * 2)
+	max_y = math.clamp(max_y, -vp_y, vp_y * 2)
+
+	local box_w = math.clamp(max_x - min_x, 4, vp_x * 2)
+	local box_h = math.clamp(max_y - min_y, 6, vp_y * 2)
+	local box_x = min_x
+	local top_y = min_y
+	local bot_y = top_y + box_h
+	local center_x = box_x + (box_w * 0.5)
+
+	-- 2D BOX
+	if esp_cfg.boxes then
+		container.Box.Size = Vector2.new(box_w, box_h)
+		container.Box.Position = Vector2.new(box_x, top_y)
+		container.Box.Color = active_color
+		container.Box.Thickness = esp_cfg.thickness
+		if not container.Box.Visible then container.Box.Visible = true end
+	elseif container.Box.Visible then
+		container.Box.Visible = false
+	end
+
+	-- HEALTH BAR & HEALTH TEXT
+	local hp = math.max(0, math.floor(parts.hum.Health))
+	local max_hp = math.max(1, math.floor(parts.hum.MaxHealth))
+	local hp_pct = math.clamp(hp / max_hp, 0, 1)
+	local hp_color = Color3.fromRGB(math.floor(255 * (1 - hp_pct)), math.floor(255 * hp_pct), 0)
+
+	if esp_cfg.healthbar then
+		local bar_w = 3
+		local bar_x = box_x - bar_w - 3
+		local bar_h = box_h * hp_pct
+
+		container.HealthBarBG.Size = Vector2.new(bar_w, box_h)
+		container.HealthBarBG.Position = Vector2.new(bar_x, top_y)
+		if not container.HealthBarBG.Visible then container.HealthBarBG.Visible = true end
+
+		container.HealthBar.Size = Vector2.new(bar_w, bar_h)
+		container.HealthBar.Position = Vector2.new(bar_x, top_y + (box_h - bar_h))
+		container.HealthBar.Color = hp_color
+		if not container.HealthBar.Visible then container.HealthBar.Visible = true end
+	else
+		if container.HealthBarBG.Visible then container.HealthBarBG.Visible = false end
+		if container.HealthBar.Visible then container.HealthBar.Visible = false end
+	end
+
+	-- TRACERS
+	if esp_cfg.tracers then
+		container.Tracer.From = Vector2.new(vp_x * 0.5, vp_y)
+		container.Tracer.To = Vector2.new(center_x, bot_y)
+		container.Tracer.Color = esp_cfg.tracer_color
+		container.Tracer.Thickness = esp_cfg.thickness
+		if not container.Tracer.Visible then container.Tracer.Visible = true end
+	elseif container.Tracer.Visible then
+		container.Tracer.Visible = false
+	end
+
+	-- NAMES
+	if esp_cfg.names then
+		container.Name.Text = plr.DisplayName or plr.Name
+		container.Name.Position = Vector2.new(center_x, top_y - 15)
+		container.Name.Color = esp_cfg.name_color
+		if not container.Name.Visible then container.Name.Visible = true end
+	elseif container.Name.Visible then
+		container.Name.Visible = false
+	end
+
+	-- HEALTH TEXT
+	if esp_cfg.healthtext then
+		container.HealthText.Text = string.format("%d HP", hp)
+		container.HealthText.Position = Vector2.new(center_x, bot_y + 2)
+		container.HealthText.Color = hp_color
+		if not container.HealthText.Visible then container.HealthText.Visible = true end
+	elseif container.HealthText.Visible then
+		container.HealthText.Visible = false
+	end
+end
+
+local last_esp_step = 0
+local ESP_STEP_INTERVAL = 1 / 60
+
+local function update_esp_all(now, cam_pos, vp_x, vp_y)
+	if (now - last_esp_step) < ESP_STEP_INTERVAL then
+		return
+	end
+	last_esp_step = now
+
+	for plr, container in pairs(esp_containers) do
+		update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
+	end
+end
+
+local function on_player_added(plr)
+	if plr == lp then return end
+	create_esp(plr)
+
+	local c1 = plr.CharacterAdded:Connect(function()
+		char_cache[plr] = nil
+	end)
+	local c2 = plr.CharacterRemoving:Connect(function()
+		char_cache[plr] = nil
+		local container = esp_containers[plr]
+		if container then hide_esp_visuals(container) end
+	end)
+	esp_player_conns[plr] = { c1, c2 }
+end
+
+track_conn(Players.PlayerAdded:Connect(on_player_added))
+track_conn(Players.PlayerRemoving:Connect(remove_esp))
+for _, p in ipairs(Players:GetPlayers()) do
+	on_player_added(p)
+end
+
+-- ==========================================
+-- FOV & CROSSHAIR
+-- ==========================================
+local function drawfov(vp_x, vp_y)
+	if vp_x ~= last_fov_vp_x or vp_y ~= last_fov_vp_y or config.fovangle ~= last_fov_angle then
+		last_fov_vp_x = vp_x
+		last_fov_vp_y = vp_y
+		last_fov_angle = config.fovangle
+		screen_center = Vector2.new(vp_x * 0.5, vp_y * 0.5)
+		fovradius = math.tan(math.rad(config.fovangle * 0.5)) * (vp_y * 0.5)
+		fovradius_sq = fovradius * fovradius
+		fovcircle.Position = screen_center
+		fovcircle.Radius = fovradius
+	end
+end
+
+local function set_cross_visible(state)
+	for _, l in pairs(chlines) do
+		if l.Visible ~= state then l.Visible = state end
+	end
+	if chdot.Visible ~= state then chdot.Visible = state end
+	if not state then
+		for _, l in pairs(choutline) do
+			if l.Visible then l.Visible = false end
+		end
+	end
+end
+
+local function drawcross(vp_x, vp_y)
+	if not cross.on then
+		if prev_ch.on ~= false then
+			set_cross_visible(false)
+			prev_ch.on = false
+		end
+		return
+	end
+
+	if prev_ch.on == true
+		and prev_ch.vp_x == vp_x and prev_ch.vp_y == vp_y
+		and prev_ch.size == cross.size and prev_ch.gap == cross.gap
+		and prev_ch.dotsize == cross.dotsize and prev_ch.outline == cross.outline
+		and prev_ch.color == cross.color and prev_ch.outlinecolor == cross.outlinecolor
+		and not ch_dirty then
+		return
+	end
+
+	ch_dirty = false
+	prev_ch.on = true
+	prev_ch.vp_x = vp_x
+	prev_ch.vp_y = vp_y
+	prev_ch.size = cross.size
+	prev_ch.gap = cross.gap
+	prev_ch.dotsize = cross.dotsize
+	prev_ch.outline = cross.outline
+	prev_ch.color = cross.color
+	prev_ch.outlinecolor = cross.outlinecolor
+
+	local cx, cy = vp_x * 0.5, vp_y * 0.5
+	local s, g = cross.size, cross.gap
+
+	if cross.outline then
+		choutline.top.From = Vector2.new(cx + 1, cy - g + 1)
+		choutline.top.To = Vector2.new(cx + 1, cy - g - s + 1)
+		choutline.top.Color = cross.outlinecolor
+		choutline.top.Thickness = 3
+		choutline.top.Visible = true
+
+		choutline.bottom.From = Vector2.new(cx + 1, cy + g + 1)
+		choutline.bottom.To = Vector2.new(cx + 1, cy + g + s + 1)
+		choutline.bottom.Color = cross.outlinecolor
+		choutline.bottom.Thickness = 3
+		choutline.bottom.Visible = true
+
+		choutline.left.From = Vector2.new(cx - g + 1, cy + 1)
+		choutline.left.To = Vector2.new(cx - g - s + 1, cy + 1)
+		choutline.left.Color = cross.outlinecolor
+		choutline.left.Thickness = 3
+		choutline.left.Visible = true
+
+		choutline.right.From = Vector2.new(cx + g + 1, cy + 1)
+		choutline.right.To = Vector2.new(cx + g + s + 1, cy + 1)
+		choutline.right.Color = cross.outlinecolor
+		choutline.right.Thickness = 3
+		choutline.right.Visible = true
+	else
+		for _, l in pairs(choutline) do
+			if l.Visible then l.Visible = false end
+		end
+	end
+
+	chlines.top.From = Vector2.new(cx, cy - g)
+	chlines.top.To = Vector2.new(cx, cy - g - s)
+	chlines.top.Color = cross.color
+	chlines.top.Thickness = 1
+	chlines.top.Visible = true
+
+	chlines.bottom.From = Vector2.new(cx, cy + g)
+	chlines.bottom.To = Vector2.new(cx, cy + g + s)
+	chlines.bottom.Color = cross.color
+	chlines.bottom.Thickness = 1
+	chlines.bottom.Visible = true
+
+	chlines.left.From = Vector2.new(cx - g, cy)
+	chlines.left.To = Vector2.new(cx - g - s, cy)
+	chlines.left.Color = cross.color
+	chlines.left.Thickness = 1
+	chlines.left.Visible = true
+
+	chlines.right.From = Vector2.new(cx + g, cy)
+	chlines.right.To = Vector2.new(cx + g + s, cy)
+	chlines.right.Color = cross.color
+	chlines.right.Thickness = 1
+	chlines.right.Visible = true
+
+	chdot.Position = Vector2.new(cx, cy)
+	chdot.Radius = cross.dotsize
+	chdot.Color = cross.color
+	chdot.Filled = true
+	chdot.Visible = true
+end
+
+-- ==========================================
+-- AIMBOT & KEYBIND RESOLUTION
+-- ==========================================
+local aiming = false
+local toggled = false
+
+local function normalize_aim_key(raw)
+	if typeof(raw) == "EnumItem" then
+		if raw.EnumType == Enum.KeyCode or raw.EnumType == Enum.UserInputType then
+			return raw
+		end
+	elseif type(raw) == "string" then
+		local kc = Enum.KeyCode[raw]
+		if kc then return kc end
+		local uit = Enum.UserInputType[raw]
+		if uit then return uit end
+	end
+	return config.aimkey
+end
+
+local function matches_aim_input(input, bind)
+	if not bind or typeof(bind) ~= "EnumItem" then
+		return input.UserInputType == Enum.UserInputType.MouseButton2
+	end
+	if bind.EnumType == Enum.KeyCode then
+		return input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == bind
+	elseif bind.EnumType == Enum.UserInputType.UserInputType then
+		return input.UserInputType == bind
+	end
+	return false
+end
+
+local function reset_aim_state()
+	aiming = false
+	toggled = false
+	aim_target_part = nil
+	aim_target_char = nil
+end
+
+local function canhit(plr)
+	if plr == lp then return false end
+	local parts = get_char_parts(plr)
+	if not parts or parts.hum.Health <= 0 then return false end
+	return is_enemy_logic(plr, config.targetlogic)
+end
+
+local function wallchecks(targetpart, char, origin)
+	if not config.wallcheck then return true end
+	local dir = targetpart.Position - origin
+	if dir.Magnitude <= 0.001 then return true end
+	local res = Workspace:Raycast(origin, dir, ray_params)
+	if res and res.Instance and not res.Instance:IsDescendantOf(char) then
+		return false
+	end
+	return true
+end
+
+local function closest(char, center, r_fov_sq, use_fov)
+	local best, best_dist_sq = nil, math.huge
+	for _, name in ipairs(body_parts) do
+		local p = char:FindFirstChild(name)
+		if p and p:IsA("BasePart") then
+			local spos, on = cam:WorldToViewportPoint(p.Position)
+			if on and spos.Z > 0 then
+				local dx = spos.X - center.X
+				local dy = spos.Y - center.Y
+				local d_sq = dx * dx + dy * dy
+				if d_sq < best_dist_sq and (not use_fov or d_sq <= r_fov_sq) then
+					best_dist_sq = d_sq
+					best = p
+				end
+			end
+		end
+	end
+	return best, best_dist_sq
+end
+
+local function gettarget(cam_pos, center)
+	local bestpart = nil
+	local bestchar = nil
+	local best_dist_sq = math.huge
+	local max_d_sq = config.maxdist * config.maxdist
+	local use_fov = config.fov
+	local r_fov_sq = fovradius_sq
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if not canhit(plr) then continue end
+		local parts = get_char_parts(plr)
+		if not parts then continue end
+
+		local char = parts.char
+		local anchor_pos = parts.hrp.Position
+		local dwx = anchor_pos.X - cam_pos.X
+		local dwy = anchor_pos.Y - cam_pos.Y
+		local dwz = anchor_pos.Z - cam_pos.Z
+		if (dwx * dwx + dwy * dwy + dwz * dwz) > max_d_sq then
+			continue
+		end
+
+		local part = nil
+		local d_sq = math.huge
+		if config.part == "Random" then
+			part, d_sq = closest(char, center, r_fov_sq, use_fov)
+			if not part or d_sq >= best_dist_sq then continue end
+		else
+			part = char:FindFirstChild(config.part)
+			if not part or not part:IsA("BasePart") then continue end
+			local screenpos, on = cam:WorldToViewportPoint(part.Position)
+			if not on or screenpos.Z <= 0 then continue end
+			local dx = screenpos.X - center.X
+			local dy = screenpos.Y - center.Y
+			d_sq = dx * dx + dy * dy
+			if d_sq >= best_dist_sq then continue end
+			if use_fov and d_sq > r_fov_sq then continue end
+		end
+
+		if not wallchecks(part, char, cam_pos) then continue end
+
+		best_dist_sq = d_sq
+		bestpart = part
+		bestchar = char
+	end
+
+	return bestpart, bestchar
+end
+
+local function predict(part, char)
+	if config.prediction <= 0 then return part.Position end
+	local plr = Players:GetPlayerFromCharacter(char)
+	local parts = plr and char_cache[plr]
+	local hrp = (parts and parts.hrp) or char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return part.Position end
+	return part.Position + hrp.AssemblyLinearVelocity * config.prediction
+end
+
+local function shoot(part, char, dt)
+	local pos = predict(part, char)
+
+	if config.aimshake > 0 then
+		local shake = config.aimshake / 10
+		pos = pos + Vector3.new(
+			(math.random() * 2 - 1) * shake,
+			(math.random() * 2 - 1) * shake,
+			(math.random() * 2 - 1) * shake
+		)
+	end
+
+	local cam_pos = cam.CFrame.Position
+
+	if config.aimmethod == "Mouse" then
+		local screen, on = cam:WorldToViewportPoint(pos)
+		if not on or screen.Z <= 0 then return end
+
+		local mouse = UserInputService:GetMouseLocation()
+		local dx = screen.X - mouse.X
+		local dy = screen.Y - mouse.Y
+		local dist = math.sqrt(dx * dx + dy * dy)
+
+		if dist > 1 then
+			local alpha = 1 - math.exp(-math.max(0.01, config.smooth2d * 25) * dt)
+			local clampedX = math.clamp((dx / dist) * dist * alpha, -config.threshold2d, config.threshold2d)
+			local clampedY = math.clamp((dy / dist) * dist * alpha, -config.threshold2d, config.threshold2d)
+
+			if mousemoverel then
+				mousemoverel(clampedX, clampedY)
+			end
+		end
+	elseif config.aimmethod == "Instant" or config.aimmethod == "Camera" then
+		cam.CFrame = CFrame.lookAt(cam_pos, pos)
+	else
+		local look = CFrame.lookAt(cam_pos, pos)
+		local alpha = 1 - math.exp(-math.max(0.01, config.smooth3d * 25) * dt)
+		cam.CFrame = cam.CFrame:Lerp(look, alpha)
+	end
+end
+
+track_conn(UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if matches_aim_input(input, config.aimkey) then
+		if config.aimmode == "Hold" then
+			aiming = true
+		elseif config.aimmode == "Toggle" then
+			toggled = not toggled
+			aiming = toggled
+		end
+	elseif input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == config.togglekey then
+		toggled = not toggled
+		aiming = toggled
+	end
+end))
+
+track_conn(UserInputService.InputEnded:Connect(function(input)
+	if matches_aim_input(input, config.aimkey) then
+		if config.aimmode == "Hold" then
+			aiming = false
+			toggled = false
+		end
+	end
+end))
+
+-- ==========================================
+-- MOVEMENT (WALKSPEED / FLY / SPIN)
+-- ==========================================
+local function stopws()
+	if player.ws_conn then
+		player.ws_conn:Disconnect()
+		player.ws_conn = nil
+	end
+	if player.ws_bv then
+		player.ws_bv:Destroy()
+		player.ws_bv = nil
+	end
+	if player.ws_align then
+		player.ws_align:Destroy()
+		player.ws_align = nil
+	end
+	if player.ws_attach then
+		player.ws_attach:Destroy()
+		player.ws_attach = nil
+	end
+end
+
+local function startws()
+	stopws()
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root then return end
+
+	if player.ws_method == "Vector" then
+		player.ws_conn = RunService.Heartbeat:Connect(function(dt)
+			if not player.ws_on then return end
+			local c = lp.Character
+			local r = c and c:FindFirstChild("HumanoidRootPart")
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			if not r or not h then return end
+			local dir = h.MoveDirection
+			if dir.Magnitude > 0 then
+				r.CFrame = r.CFrame + dir.Unit * player.ws_value * dt
+			end
+		end)
+	elseif player.ws_method == "CFrame" then
+		player.ws_conn = RunService.Heartbeat:Connect(function(dt)
+			if not player.ws_on then return end
+			local c = lp.Character
+			local r = c and c:FindFirstChild("HumanoidRootPart")
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			if not r or not h then return end
+			local dir = h.MoveDirection
+			if dir.Magnitude > 0 then
+				local alpha = 1 - math.exp(-15 * dt)
+				r.CFrame = r.CFrame:Lerp(r.CFrame + dir.Unit * player.ws_value * dt, alpha)
+			end
+		end)
+	elseif player.ws_method == "BodyVelocity" then
+		local bv = Instance.new("BodyVelocity")
+		bv.MaxForce = Vector3.new(math.huge, 0, math.huge)
+		bv.Velocity = Vector3.zero
+		bv.Parent = root
+		player.ws_bv = bv
+
+		player.ws_conn = RunService.Heartbeat:Connect(function()
+			if not player.ws_on or not player.ws_bv then return end
+			local c = lp.Character
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			if not h then return end
+			local dir = h.MoveDirection
+			player.ws_bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * player.ws_value) or Vector3.zero
+		end)
+	elseif player.ws_method == "AlignPosition" then
+		local attach = Instance.new("Attachment")
+		attach.Parent = root
+		player.ws_attach = attach
+
+		local align = Instance.new("AlignPosition")
+		align.Mode = Enum.PositionAlignmentMode.OneAttachment
+		align.Attachment0 = attach
+		align.MaxForce = math.huge
+		align.Responsiveness = 50
+		align.Parent = root
+		player.ws_align = align
+
+		player.ws_conn = RunService.Heartbeat:Connect(function()
+			if not player.ws_on or not player.ws_align then return end
+			local c = lp.Character
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			local r = c and c:FindFirstChild("HumanoidRootPart")
+			if not h or not r then return end
+			local dir = h.MoveDirection
+			player.ws_align.Position = (dir.Magnitude > 0) and (r.Position + dir.Unit * player.ws_value * 0.1) or r.Position
+		end)
+	end
+end
+
+local function applyws()
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	if player.ws_on then
+		startws()
+	else
+		stopws()
+		hum.WalkSpeed = player.default_walk
+	end
+end
+
+local fly_conn = nil
+local function stopfly()
+	if fly_conn then
+		fly_conn:Disconnect()
+		fly_conn = nil
+	end
+end
+
+local function get_fly_dir()
+	local dir = Vector3.zero
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then dir -= Vector3.new(0, 1, 0) end
+	return (dir.Magnitude > 0) and dir.Unit or Vector3.zero
+end
+
+local function startfly()
+	stopfly()
+	if not config.fly then return end
+
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root then return end
+
+	if config.flymethod == "BodyVelocity" then
+		local bv = Instance.new("BodyVelocity")
+		bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+		bv.Velocity = Vector3.zero
+		bv.Parent = root
+
+		fly_conn = RunService.RenderStepped:Connect(function()
+			if not config.fly then
+				bv:Destroy()
+				stopfly()
+				return
+			end
+			bv.Velocity = get_fly_dir() * config.flyspeed
+		end)
+	elseif config.flymethod == "AlignPosition" then
+		local attach = Instance.new("Attachment")
+		attach.Parent = root
+
+		local align = Instance.new("AlignPosition")
+		align.Mode = Enum.PositionAlignmentMode.OneAttachment
+		align.Attachment0 = attach
+		align.MaxForce = math.huge
+		align.Responsiveness = 50
+		align.Position = root.Position
+		align.Parent = root
+
+		fly_conn = RunService.RenderStepped:Connect(function(dt)
+			if not config.fly then
+				align:Destroy()
+				attach:Destroy()
+				stopfly()
+				return
+			end
+			align.Position = root.Position + (get_fly_dir() * config.flyspeed * dt)
+		end)
+	else
+		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+		hum:ChangeState(Enum.HumanoidStateType.Swimming)
+
+		local pos = root.Position
+		fly_conn = RunService.RenderStepped:Connect(function(dt)
+			if not config.fly then
+				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+				stopfly()
+				return
+			end
+
+			root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+			local target = pos + (get_fly_dir() * config.flyspeed * dt)
+			local look_target = target + cam.CFrame.LookVector
+			local alpha = 1 - math.exp(-math.max(0.01, config.flysmooth * 25) * dt)
+			root.CFrame = root.CFrame:Lerp(CFrame.lookAt(target, look_target), alpha)
+			pos = root.Position
+		end)
+	end
+end
+
+local spin_conn = nil
+local function update_spin_state()
+	if config.spin and not spin_conn then
+		spin_conn = RunService.RenderStepped:Connect(function(dt)
+			if not config.spin then return end
+			local char = lp.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local part = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso"))
+			if not hum or hum.Health <= 0 or not part then return end
+
+			if config.spinmethod == "BodyAngularVelocity" then
+				local bav = part:FindFirstChild("SpinBAV")
+				if not bav then
+					bav = Instance.new("BodyAngularVelocity")
+					bav.Name = "SpinBAV"
+					bav.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+					bav.Parent = part
+				end
+				bav.AngularVelocity = Vector3.new(0, config.spinspeed, 0)
+			else
+				part.CFrame = part.CFrame * CFrame.Angles(0, math.rad(config.spinspeed) * dt, 0)
+			end
+		end)
+	elseif not config.spin then
+		if spin_conn then
+			spin_conn:Disconnect()
+			spin_conn = nil
+		end
+		local char = lp.Character
+		local part = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso"))
+		local bav = part and part:FindFirstChild("SpinBAV")
+		if bav then bav:Destroy() end
+	end
+end
+
+local function charload(char)
+	refresh_ray_filter()
+	task.spawn(function()
+		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+		if not hum then return end
+		task.wait(0.1)
+		stopfly()
+		applyws()
+		update_spin_state()
+		if config.fly then
+			startfly()
+		end
+	end)
+end
+
+if lp.Character then charload(lp.Character) end
+track_conn(lp.CharacterAdded:Connect(charload))
+
+-- ==========================================
+-- RENDER LOOP
+-- ==========================================
+local init_vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+drawfov(init_vp.X, init_vp.Y)
+
+local target_tick = 0
+
+track_conn(RunService.RenderStepped:Connect(function(dt)
+	local current_cam = Workspace.CurrentCamera
+	if current_cam and current_cam ~= cam then
+		cam = current_cam
+		refresh_ray_filter()
+	end
+	if not cam then return end
+
+	local now = os.clock()
+	local vp = cam.ViewportSize
+	local vp_x, vp_y = vp.X, vp.Y
+	local cam_pos = cam.CFrame.Position
+
+	if config.fov then
+		if not fovcircle.Visible then fovcircle.Visible = true end
+		drawfov(vp_x, vp_y)
+	elseif fovcircle.Visible then
+		fovcircle.Visible = false
+	end
+
+	drawcross(vp_x, vp_y)
+	update_esp_all(now, cam_pos, vp_x, vp_y)
+
+	if aiming and config.aimbot then
+		if (now - target_tick) >= 0.03 or not aim_target_part or not aim_target_char or not aim_target_part.Parent then
+			target_tick = now
+			aim_target_part, aim_target_char = gettarget(cam_pos, screen_center)
+			if aim_target_part and aim_target_char and config.stickyaim then
+				targettime = now
+			end
+		end
+
+		if aim_target_part and aim_target_char then
+			shoot(aim_target_part, aim_target_char, dt)
+		end
+	elseif config.stickyaim and aim_target_char then
+		if (now - targettime) < config.stickytime then
+			local hum = aim_target_char:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				local part = aim_target_part and aim_target_part.Parent and aim_target_part
+					or aim_target_char:FindFirstChild(config.part)
+					or aim_target_char:FindFirstChild("Head")
+				if part and part:IsA("BasePart") then
+					shoot(part, aim_target_char, dt)
+				end
+			else
+				aim_target_char = nil
+				aim_target_part = nil
+			end
+		else
+			aim_target_char = nil
+			aim_target_part = nil
+		end
+	else
+		aim_target_part = nil
+		aim_target_char = nil
+	end
+end))
+
+-- ==========================================
+-- TABS E CONTROLES (NEVERSTRESS)
+-- ==========================================
+local CombatTab = Menu:Tab({ Text = "Combat", Icon = "sword" })
+local VisualsTab = Menu:Tab({ Text = "Visuals", Icon = "eye" })
+local MovementTab = Menu:Tab({ Text = "Movement", Icon = "footprints" })
+local InterfaceTab = Menu:Tab({ Text = "Interface", Icon = "sliders-horizontal" })
+local ConfigTab = Menu:ConfigTab({
+	Text = "Config",
+	Icon = "save",
+	Folder = "NeverStress",
+	DefaultProfile = "Default",
+	LoadCallbacks = true,
+	AllowDelete = true,
+	AllowImportExport = true,
+})
+
+CombatTab:BoldLabel({ Text = "Aimbot", Description = "Primary aiming and target selection settings." })
+
+CombatTab:Toggle({
+	Text = "Aimbot Toggle",
+	Default = config.aimbot,
+	Flag = "AimbotEnabled",
+	Callback = function(value)
+		config.aimbot = value
+		if not value then reset_aim_state() end
+	end,
+})
+
+CombatTab:Dropdown({
+	Text = "Aim Mode",
+	Options = { "Hold", "Toggle" },
+	Default = config.aimmode,
+	Flag = "AimMode",
+	Callback = function(value)
+		config.aimmode = value
+		reset_aim_state()
+	end,
+})
+
+CombatTab:Dropdown({
+	Text = "Aim Method",
+	Options = { "CFrame", "Mouse", "Instant", "Camera" },
+	Default = config.aimmethod,
+	Flag = "AimMethod",
+	Callback = function(value)
+		config.aimmethod = value
+	end,
+})
+
+CombatTab:Dropdown({
+	Text = "Target Logic",
+	Options = { "TeamBase", "FFA", "Everyone" },
+	Default = config.targetlogic,
+	Flag = "AimTargetLogic",
+	Callback = function(value)
+		config.targetlogic = value
+	end,
+})
+
+CombatTab:Dropdown({
+	Text = "BodyPart",
+	Options = { "Random", "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot" },
+	Default = config.part,
+	Flag = "AimBodyPart",
+	Callback = function(value)
+		config.part = value
+	end,
+})
+
+CombatTab:Keybind({
+	Text = "Aimbot Key",
+	Mode = "Hold",
+	Default = Enum.UserInputType.MouseButton2,
+	Flag = "AimbotKey",
+	Callback = function(val)
+		if type(val) == "boolean" then
+			if config.aimmode == "Toggle" then
+				if val then
+					toggled = not toggled
+					aiming = toggled
+				end
+			else
+				aiming = val
+				if not val then toggled = false end
+			end
+		elseif val ~= nil then
+			config.aimkey = normalize_aim_key(val)
+			reset_aim_state()
+		end
+	end,
+})
+
+CombatTab:Divider()
+
+local combatCols = CombatTab:Columns({ Ratio = { 1, 1 }, Gap = 8, StackOnCompact = true })
+
+combatCols:Column(1):Toggle({
+	Text = "WallCheck",
+	Default = config.wallcheck,
+	Flag = "WallCheck",
+	Callback = function(value) config.wallcheck = value end,
+})
+
+combatCols:Column(2):Toggle({
+	Text = "Sticky Aim",
+	Default = config.stickyaim,
+	Flag = "StickyAim",
+	Callback = function(value) config.stickyaim = value end,
+})
+
+combatCols:Column(1):Slider({
+	Text = "CFrame Smoothness",
+	Min = 0.05,
+	Max = 0.9,
+	Step = 0.01,
+	Default = config.smooth3d,
+	Flag = "Smooth3D",
+	Callback = function(value) config.smooth3d = value end,
+})
+
+combatCols:Column(2):Slider({
+	Text = "Mouse Smoothness",
+	Min = 0.05,
+	Max = 0.9,
+	Step = 0.01,
+	Default = config.smooth2d,
+	Flag = "Smooth2D",
+	Callback = function(value) config.smooth2d = value end,
+})
+
+combatCols:Column(1):Slider({
+	Text = "Sticky Time",
+	Min = 0.1,
+	Max = 2,
+	Step = 0.05,
+	Default = config.stickytime,
+	Flag = "StickyTime",
+	Callback = function(value) config.stickytime = value end,
+})
+
+combatCols:Column(2):Slider({
+	Text = "Aim Shake",
+	Min = 0,
+	Max = 50,
+	Step = 1,
+	Default = config.aimshake,
+	Flag = "AimShake",
+	Callback = function(value) config.aimshake = value end,
+})
+
+combatCols:Column(1):Slider({
+	Text = "Max Distance",
+	Min = 50,
+	Max = 2000,
+	Step = 10,
+	Default = config.maxdist,
+	Flag = "AimMaxDist",
+	Callback = function(value) config.maxdist = value end,
+})
+
+combatCols:Column(2):Slider({
+	Text = "Prediction",
+	Min = 0,
+	Max = 0.5,
+	Step = 0.01,
+	Default = config.prediction,
+	Flag = "AimPrediction",
+	Callback = function(value) config.prediction = value end,
+})
+
+combatCols:Column(1):Slider({
+	Text = "Mouse Threshold",
+	Min = 10,
+	Max = 200,
+	Step = 1,
+	Default = config.threshold2d,
+	Flag = "MouseThreshold",
+	Callback = function(value) config.threshold2d = value end,
+})
+
+local fovSection = CombatTab:Collapsible("FOV Circle", { DefaultOpen = true })
+
+fovSection:Toggle({
+	Text = "FOV Toggle",
+	Default = config.fov,
+	Flag = "FOVEnabled",
+	Callback = function(value)
+		config.fov = value
+	end,
+})
+
+fovSection:Slider({
+	Text = "FOV Size",
+	Min = 10,
+	Max = 180,
+	Step = 1,
+	Default = config.fovangle,
+	Flag = "FOVSize",
+	Callback = function(value)
+		config.fovangle = value
+		if cam then drawfov(cam.ViewportSize.X, cam.ViewportSize.Y) end
+	end,
+})
+
+fovSection:Slider({
+	Text = "FOV Thickness",
+	Min = 1,
+	Max = 10,
+	Step = 1,
+	Default = config.fovthick,
+	Flag = "FOVThickness",
+	Callback = function(value)
+		config.fovthick = value
+		fovcircle.Thickness = value
+	end,
+})
+
+fovSection:Slider({
+	Text = "Transparency",
+	Min = 0,
+	Max = 100,
+	Step = 1,
+	Default = config.fovtrans * 100,
+	Suffix = "%",
+	Flag = "FOVTransparency",
+	Callback = function(value)
+		config.fovtrans = value / 100
+		fovcircle.Transparency = config.fovtrans
+	end,
+})
+
+fovSection:ColorPicker({
+	Text = "FOV Color",
+	Default = config.fovcolor,
+	Flag = "FOVColor",
+	Callback = function(color)
+		config.fovcolor = color
+		fovcircle.Color = color
+	end,
+})
+
+-- VISUALS: ESP & CROSSHAIR
+VisualsTab:BoldLabel({ Text = "ESP Elements", Description = "Player visuals, skeleton and health bar." })
+
+VisualsTab:Toggle({
+	Text = "ESP Toggle",
+	Default = esp_cfg.enabled,
+	Flag = "ESPEnabled",
+	Callback = function(value) esp_cfg.enabled = value end,
+})
+
+VisualsTab:Toggle({
+	Text = "Team Check ESP",
+	Default = esp_cfg.teamcheck,
+	Flag = "ESPTeamCheck",
+	Callback = function(value) esp_cfg.teamcheck = value end,
+})
+
+VisualsTab:Toggle({
+	Text = "Color by Visibility",
+	Default = esp_cfg.use_vis_colors,
+	Flag = "ESPUseVisColors",
+	Callback = function(value) esp_cfg.use_vis_colors = value end,
+})
+
+local espCols = VisualsTab:Columns({ Ratio = { 1, 1 }, Gap = 8, StackOnCompact = true })
+
+espCols:Column(1):Toggle({
+	Text = "Skeleton ESP",
+	Default = esp_cfg.skeleton,
+	Flag = "ESPSkeleton",
+	Callback = function(value) esp_cfg.skeleton = value end,
+})
+
+espCols:Column(2):Toggle({
+	Text = "Box ESP",
+	Default = esp_cfg.boxes,
+	Flag = "ESPBox",
+	Callback = function(value) esp_cfg.boxes = value end,
+})
+
+espCols:Column(1):Toggle({
+	Text = "Health Bar (2D)",
+	Default = esp_cfg.healthbar,
+	Flag = "ESPHealthBar",
+	Callback = function(value) esp_cfg.healthbar = value end,
+})
+
+espCols:Column(2):Toggle({
+	Text = "Tracers",
+	Default = esp_cfg.tracers,
+	Flag = "ESPTracers",
+	Callback = function(value) esp_cfg.tracers = value end,
+})
+
+espCols:Column(1):Toggle({
+	Text = "Player Names",
+	Default = esp_cfg.names,
+	Flag = "ESPNames",
+	Callback = function(value) esp_cfg.names = value end,
+})
+
+espCols:Column(2):Toggle({
+	Text = "Health Text",
+	Default = esp_cfg.healthtext,
+	Flag = "ESPHealthText",
+	Callback = function(value) esp_cfg.healthtext = value end,
+})
+
+espCols:Column(1):Slider({
+	Text = "Max Distance",
+	Min = 50,
+	Max = 3000,
+	Step = 25,
+	Default = esp_cfg.maxdist,
+	Flag = "ESPMaxDist",
+	Callback = function(value) esp_cfg.maxdist = value end,
+})
+
+espCols:Column(2):Slider({
+	Text = "Line Thickness",
+	Min = 1,
+	Max = 6,
+	Step = 0.5,
+	Default = esp_cfg.thickness,
+	Flag = "ESPThickness",
+	Callback = function(value) esp_cfg.thickness = value end,
+})
+
+local espColorsSection = VisualsTab:Collapsible("ESP Colors", { DefaultOpen = false })
+
+espColorsSection:ColorPicker({
+	Text = "Visible Target",
+	Default = esp_cfg.vis_color,
+	Flag = "ESPVisColor",
+	Callback = function(color) esp_cfg.vis_color = color end,
+})
+
+espColorsSection:ColorPicker({
+	Text = "Hidden Target",
+	Default = esp_cfg.hid_color,
+	Flag = "ESPHidColor",
+	Callback = function(color) esp_cfg.hid_color = color end,
+})
+
+espColorsSection:ColorPicker({
+	Text = "Tracer Color",
+	Default = esp_cfg.tracer_color,
+	Flag = "ESPTracerColor",
+	Callback = function(color) esp_cfg.tracer_color = color end,
+})
+
+espColorsSection:ColorPicker({
+	Text = "Name Color",
+	Default = esp_cfg.name_color,
+	Flag = "ESPNameColor",
+	Callback = function(color) esp_cfg.name_color = color end,
+})
+
+local crossSection = VisualsTab:Collapsible("Crosshair", { DefaultOpen = true })
+
+crossSection:Toggle({
+	Text = "Crosshair Toggle",
+	Default = cross.on,
+	Flag = "CrosshairEnabled",
+	Callback = function(value)
+		cross.on = value
+		ch_dirty = true
+	end,
+})
+
+crossSection:Toggle({
+	Text = "Crosshair Outline",
+	Default = cross.outline,
+	Flag = "CrosshairOutline",
+	Callback = function(value)
+		cross.outline = value
+		ch_dirty = true
+	end,
+})
+
+crossSection:Slider({
+	Text = "Crosshair Size",
+	Min = 2,
+	Max = 40,
+	Step = 1,
+	Default = cross.size,
+	Flag = "CrosshairSize",
+	Callback = function(value)
+		cross.size = value
+		ch_dirty = true
+	end,
+})
+
+crossSection:Slider({
+	Text = "Crosshair Gap",
+	Min = 0,
+	Max = 30,
+	Step = 1,
+	Default = cross.gap,
+	Flag = "CrosshairGap",
+	Callback = function(value)
+		cross.gap = value
+		ch_dirty = true
+	end,
+})
+
+crossSection:Slider({
+	Text = "Dot Size",
+	Min = 0,
+	Max = 10,
+	Step = 1,
+	Default = cross.dotsize,
+	Flag = "CrosshairDotSize",
+	Callback = function(value)
+		cross.dotsize = value
+		ch_dirty = true
+	end,
+})
+
+crossSection:ColorPicker({
+	Text = "Crosshair Color",
+	Default = cross.color,
+	Flag = "CrosshairColor",
+	Callback = function(color)
+		cross.color = color
+		ch_dirty = true
+	end,
+})
+
+-- MOVEMENT: WALKSPEED, FLY & SPINBOT
+MovementTab:BoldLabel({ Text = "Speed & Fly" })
+
+MovementTab:Toggle({
+	Text = "WalkSpeed",
+	Default = player.ws_on,
+	Flag = "WalkSpeedEnabled",
+	Callback = function(value)
+		player.ws_on = value
+		applyws()
+	end,
+})
+
+MovementTab:Slider({
+	Text = "Speed Value",
+	Min = 16,
+	Max = 200,
+	Step = 1,
+	Default = player.ws_value,
+	Flag = "WalkSpeedValue",
+	Callback = function(value)
+		player.ws_value = value
+	end,
+})
+
+MovementTab:Dropdown({
+	Text = "Speed Method",
+	Options = player.ws_methods,
+	Default = player.ws_method,
+	Flag = "WalkSpeedMethod",
+	Callback = function(value)
+		player.ws_method = value
+		if player.ws_on then startws() end
+	end,
+})
+
+MovementTab:Toggle({
+	Text = "Fly",
+	Default = config.fly,
+	Flag = "FlyEnabled",
+	Callback = function(value)
+		config.fly = value
+		if value then startfly() else stopfly() end
+	end,
+})
+
+MovementTab:Slider({
+	Text = "Fly Speed",
+	Min = 10,
+	Max = 300,
+	Step = 1,
+	Default = config.flyspeed,
+	Flag = "FlySpeed",
+	Callback = function(value)
+		config.flyspeed = value
+	end,
+})
+
+MovementTab:Dropdown({
+	Text = "Fly Method",
+	Options = { "CFrame", "BodyVelocity", "AlignPosition" },
+	Default = config.flymethod,
+	Flag = "FlyMethod",
+	Callback = function(value)
+		config.flymethod = value
+		if config.fly then startfly() end
+	end,
+})
+
+local spinSection = MovementTab:Collapsible("Spinbot", { DefaultOpen = true })
+
+spinSection:Toggle({
+	Text = "Spinbot",
+	Default = config.spin,
+	Flag = "SpinbotEnabled",
+	Callback = function(value)
+		config.spin = value
+		update_spin_state()
+	end,
+})
+
+spinSection:Slider({
+	Text = "Spin Speed",
+	Min = 1,
+	Max = 100,
+	Step = 1,
+	Default = config.spinspeed,
+	Flag = "SpinSpeed",
+	Callback = function(value)
+		config.spinspeed = value
+	end,
+})
+
+spinSection:Dropdown({
+	Text = "Spin Method",
+	Options = { "CFrame", "BodyAngularVelocity" },
+	Default = config.spinmethod,
+	Flag = "SpinMethod",
+	Callback = function(value)
+		config.spinmethod = value
+		update_spin_state()
+	end,
+})
+
+-- INTERFACE
+InterfaceTab:BoldLabel({ Text = "Appearance" })
+
+InterfaceTab:Dropdown({
+	Text = "Theme",
+	Options = {
+		"Dark", "Light", "Amoled", "Midnight", "Violet",
+		"Crimson", "Emerald", "Ocean", "Amber", "Rose",
+		"Cyber", "Slate", "Coffee",
+	},
+	Default = "Violet",
+	Flag = "UITheme",
+	Callback = function(value)
+		Menu:SetTheme(value)
+	end,
+})
+
+InterfaceTab:Slider({
+	Text = "UI Scale",
+	Min = 0.75,
+	Max = 1.35,
+	Step = 0.05,
+	Default = 1,
+	Suffix = "x",
+	Flag = "UIScale",
+	Callback = function(value)
+		Menu:SetScale(value)
+	end,
+})
+
+InterfaceTab:Divider()
+
+local utilCols = InterfaceTab:Columns({ Ratio = { 1, 1 }, Gap = 8 })
+
+utilCols:Column(1):Button({
+	Text = "Command Palette",
+	Icon = "search",
+	Callback = function()
+		Menu:OpenCommandPalette()
+	end,
+})
+
+utilCols:Column(2):Button({
+	Text = "Minimize Window",
+	Icon = "minimize-2",
+	Callback = function()
+		Menu:ToggleVisibility()
+	end,
+})
+
+InterfaceTab:Button({
+	Text = "Unload NeverStress",
+	Icon = "trash-2",
+	Callback = function()
+		config.aimbot = false
+		config.fly = false
+		config.spin = false
+		player.ws_on = false
+		esp_cfg.enabled = false
+		cross.on = false
+		reset_aim_state()
+
+		stopws()
+		stopfly()
+		update_spin_state()
+
+		for plr in pairs(esp_containers) do
+			remove_esp(plr)
+		end
+
+		for _, d in ipairs(all_drawings) do
+			pcall(function() d:Remove() end)
+		end
+		table.clear(all_drawings)
+
+		for _, c in ipairs(all_connections) do
+			if c and c.Connected then
+				c:Disconnect()
+			end
+		end
+		table.clear(all_connections)
+
+		Menu:Destroy()
+	end,
+})
+
+InterfaceTab:Label({
+	Text = "Press <b>Right Control</b> at any time to show or hide NeverStress.",
+})
+
+track_conn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == Enum.KeyCode.RightControl then
+		Menu:ToggleVisibility()
+	end
+end))
+
+Menu:OnDestroy(function()
+	if getgenv then
+		getgenv().__NeverStressArmenta = nil
+	end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
-    if input.KeyCode == AimbotKey or input.UserInputType == AimbotKey then
-        HoldingKey = false
-    end
-end)
-
-RunService.RenderStepped:Connect(function()
-    -- Atualiza a posição e visibilidade do FOV
-    FOVCircle.Position = Vector2.new(UserInputService:GetMouseLocation().X, UserInputService:GetMouseLocation().Y)
-    FOVCircle.Radius = FOVSize
-    FOVCircle.Visible = FOVVisible
-
-    -- Lógica do Aimbot
-    if AimbotEnabled and HoldingKey then
-        local target = GetClosestPlayer()
-        if target and target.Character and target.Character:FindFirstChild(AimPart) then
-            local targetPos = target.Character[AimPart].Position
-            Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, targetPos), Smoothing / 10)
-        end
-    end
-end)
-
-local function GetClosestPlayer()
-    local MaximumDistance = _G.CircleRadius
-    local Target = nil
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
-            local TargetPart = player.Character:FindFirstChild(_G.AimPart)
-            if TargetPart then
-                local ScreenPos, OnScreen = Camera:WorldToScreenPoint(TargetPart.Position)
-                if OnScreen then
-                    local Distance = (Vector2.new(UserInputService:GetMouseLocation().X, UserInputService:GetMouseLocation().Y) - Vector2.new(ScreenPos.X, ScreenPos.Y)).Magnitude
-                    if Distance < MaximumDistance then
-                        MaximumDistance = Distance
-                        Target = player
-                    end
-                end
-            end
-        end
-    end
-    return Target
-end
-
--- Configurações do ESP
-local Settings = {
-    Box_Color = Color3.fromRGB(255, 0, 0), -- Cor inicial
-    Box_Thickness = 2,
-    Team_Check = false,
-    Enabled = false -- Toggle do ESP
-}
-
--- Função para criar linhas do ESP
-local function NewLine()
-    local line = Drawing.new("Line")
-    line.Visible = false
-    line.Color = Settings.Box_Color -- Sempre usa a cor escolhida no menu
-    line.Thickness = Settings.Box_Thickness
-    return line
-end
-
--- Função para atualizar a visibilidade do ESP
-local function Vis(lib, state)
-    for _, v in pairs(lib) do
-        v.Visible = state
-    end
-end
-
--- Função para atualizar a cor do ESP dinamicamente
-local function AtualizarCores(lib)
-    for _, line in pairs(lib) do
-        line.Color = Settings.Box_Color -- Aplica a cor do menu em tempo real
-    end
-end
-
--- Loop para desenhar o ESP
-local function Main(plr)
-    repeat wait() until plr.Character and plr.Character:FindFirstChild("Humanoid")
-
-    local Library = {
-        TL1 = NewLine(), TL2 = NewLine(),
-        TR1 = NewLine(), TR2 = NewLine(),
-        BL1 = NewLine(), BL2 = NewLine(),
-        BR1 = NewLine(), BR2 = NewLine()
-    }
-
-    -- Atualização do ESP
-    local function Updater()
-        local c
-        c = game:GetService("RunService").RenderStepped:Connect(function()
-            if plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and plr.Character.Humanoid.Health > 0 then
-                local Hum = plr.Character
-                local HumPos, vis = game:GetService("Workspace").CurrentCamera:WorldToViewportPoint(Hum.HumanoidRootPart.Position)
-                if vis then
-                    AtualizarCores(Library) -- Atualiza a cor do ESP
-                    Vis(Library, Settings.Enabled) -- Controla visibilidade do ESP
-
-                    -- Desenha as linhas do ESP
-                    local TL = Camera:WorldToViewportPoint(Hum.HumanoidRootPart.Position + Vector3.new(-2, 3, 0))
-                    local TR = Camera:WorldToViewportPoint(Hum.HumanoidRootPart.Position + Vector3.new(2, 3, 0))
-                    local BL = Camera:WorldToViewportPoint(Hum.HumanoidRootPart.Position + Vector3.new(-2, -3, 0))
-                    local BR = Camera:WorldToViewportPoint(Hum.HumanoidRootPart.Position + Vector3.new(2, -3, 0))
-
-                    Library.TL1.From, Library.TL1.To = Vector2.new(TL.X, TL.Y), Vector2.new(TL.X + 5, TL.Y)
-                    Library.TL2.From, Library.TL2.To = Vector2.new(TL.X, TL.Y), Vector2.new(TL.X, TL.Y + 5)
-
-                    Library.TR1.From, Library.TR1.To = Vector2.new(TR.X, TR.Y), Vector2.new(TR.X - 5, TR.Y)
-                    Library.TR2.From, Library.TR2.To = Vector2.new(TR.X, TR.Y), Vector2.new(TR.X, TR.Y + 5)
-
-                    Library.BL1.From, Library.BL1.To = Vector2.new(BL.X, BL.Y), Vector2.new(BL.X + 5, BL.Y)
-                    Library.BL2.From, Library.BL2.To = Vector2.new(BL.X, BL.Y), Vector2.new(BL.X, BL.Y - 5)
-
-                    Library.BR1.From, Library.BR1.To = Vector2.new(BR.X, BR.Y), Vector2.new(BR.X - 5, BR.Y)
-                    Library.BR2.From, Library.BR2.To = Vector2.new(BR.X, BR.Y), Vector2.new(BR.X, BR.Y - 5)
-                else
-                    Vis(Library, false)
-                end
-            else
-                Vis(Library, false)
-                if not game:GetService("Players"):FindFirstChild(plr.Name) then
-                    for _, v in pairs(Library) do v:Remove() end
-                    c:Disconnect()
-                end
-            end
-        end)
-    end
-    coroutine.wrap(Updater)()
-end
-
--- Criar ESP para todos os jogadores
-for _, v in pairs(game:GetService("Players"):GetPlayers()) do
-    if v ~= game.Players.LocalPlayer then
-        coroutine.wrap(Main)(v)
-    end
-end
-
-game:GetService("Players").PlayerAdded:Connect(function(newplr)
-    coroutine.wrap(Main)(newplr)
-end)
-
-
--- Toggle do Aimbot
-Aimingsec1:Toggle {
-    Name = "Enabled",
-    flag = "aimbot_toggle", 
-    callback = function(bool)
-        AimbotEnabled = bool
-    end
-}
-
--- Slider para suavização (Smoothing)
-Aimingsec1:Slider {
-    Name = "Smoothing",
-    Default = 3,
-    Min = 1,
-    Max = 10,
-    Decimals = 1,
-    Flag = "aimbot_smoothing",
-    callback = function(value)
-        Smoothing = value
-    end
-}
-
--- Dropdown para escolher a parte do corpo a mirar
-Aimingsec1:dropdown {
-    name = "Aim",
-    content = {"Head", "Torso", "HumanoidRootPart", "Right Arm", "Left Arm"},
-    multichoice = false,
-    callback = function(selection)
-        AimPart = selection
-    end
-}
-
--- Toggle para mostrar/ocultar o FOV
-Aimingsec1:Toggle {
-    Name = "Show FOV",
-    flag = "fov_toggle", 
-    callback = function(bool)
-        FOVVisible = bool
-    end
-}
-
--- Slider para ajustar o tamanho do FOV
-Aimingsec1:Slider {
-    Name = "FOV Size",
-    Default = 100,
-    Min = 20,
-    Max = 300,
-    Decimals = 1,
-    Flag = "fov_size",
-    callback = function(value)
-        FOVSize = value
-    end
-}
-
--- Dropdown para escolher a tecla/botão de ativação do Aimbot
-Aimingsec1:dropdown {
-    name = "Aimbot Key",
-    content = {"E", "Q", "R", "F", "T", "G", "V", "X", "Z", "C", "Mouse1", "Mouse2"},
-    multichoice = false,
-    callback = function(selectedKey)
-        AimbotKey = AvailableKeys[selectedKey] -- Define a nova tecla ou botão do mouse
-    end
-}
--- Toggle no menu
-Visualssec1:Toggle {
-    Name = "3D ESP",
-    flag = "esp_toggle", 
-    callback = function(bool)
-        Settings.Enabled = bool
-    end
-}
-
--- 🎨 Opções de Cores para ESP e FOV
-local colors = {
-    ["Vermelho"] = Color3.fromRGB(255, 0, 0),
-    ["Verde"] = Color3.fromRGB(0, 255, 0),
-    ["Azul"] = Color3.fromRGB(0, 0, 255),
-    ["Roxo"] = Color3.fromRGB(128, 0, 128),
-    ["Amarelo"] = Color3.fromRGB(255, 255, 0),
-    ["Branco"] = Color3.fromRGB(255, 255, 255)
-}
-
--- Criar Dropdown no Menu
-Visualssec1:dropdown {
-    name = "ESP Color",
-    content = {"Vermelho", "Verde", "Azul", "Roxo", "Amarelo", "Branco"},
-    callback = function(selected)
-        Settings.Box_Color = colors[selected] or Color3.fromRGB(255, 0, 0) -- Atualiza a cor
-    end
-}
-
--- 📦 Dropdown para selecionar cor do FOV
-Visualssec1:dropdown {
-    name = "Cor do FOV (BETA)",
-    content = {"Vermelho", "Verde", "Azul", "Amarelo", "Roxo", "Ciano", "Branco"},
-    multichoice = false,
-    callback = function(selected)
-        for _, option in ipairs(ColorOptions) do
-            if option.Name == selected then
-                _G.FOVColor = option.Color
-                break
-            end
-        end
-    end
-}
+Menu:Notify({
+	Title = "NeverStress",
+	Content = "Yan DEV XD (vibecoded)",
+	Type = "Success",
+	Duration = 4,
+})
