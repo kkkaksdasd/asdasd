@@ -1,60 +1,38 @@
--- language: Luau, file: neverstress_armenta_bbox_perf.lua, target: Roblox Client
+-- language: Luau, file: neverstress_milenium.lua, target: Roblox Client
 
-if getgenv then
-	if getgenv().__NeverStressArmenta then
-		pcall(function()
-			getgenv().__NeverStressArmenta:Destroy()
-		end)
-	end
+if getgenv and getgenv().__NeverStressMileniumCleanup then
+	pcall(getgenv().__NeverStressMileniumCleanup)
 end
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
+local uis = game:GetService("UserInputService")
+local players = game:GetService("Players")
+local ws = game:GetService("Workspace")
+local http_service = game:GetService("HttpService")
+local run = game:GetService("RunService")
+local coregui = game:GetService("CoreGui")
+local tween_service = game:GetService("TweenService")
 
-local lp = Players.LocalPlayer
-local cam = Workspace.CurrentCamera
+local lp = players.LocalPlayer
+local cam = ws.CurrentCamera
 if not lp then return end
 
-local LIB_URL = "https://raw.githubusercontent.com/Xyraniz/VaultUI/refs/heads/main/Libraries/Armenta-Lib/source.lua"
-local FyyUI = loadstring(game:HttpGet(LIB_URL))()
+local vec2 = Vector2.new
+local vec3 = Vector3.new
+local dim2 = UDim2.new
+local dim = UDim.new
+local dim_offset = UDim2.fromOffset
 
-local Menu = FyyUI.Menu({
-	Title = "DEV NeverStress",
-	Theme = "Violet",
-	Size = UDim2.fromOffset(700, 470),
-	MinSize = Vector2.new(440, 340),
-	MaxSize = Vector2.new(920, 640),
-	Resizable = true,
-	Shadow = true,
-	HasOutline = true,
-	Responsive = true,
-	Scale = 1,
-	Stats = {
-		Enabled = true,
-		TabName = "Overview",
-		TabIcon = "layout-dashboard",
-		ShowProfile = true,
-		ShowGame = true,
-		ShowServer = true,
-		ShowSupport = true,
-	},
-	Support = {
-		Title = "NeverStress Menu",
-		Description = "Combat, Visuals, Movement, Interface and Config profiles.",
-		ButtonText = "Discord",
-		Discord = "yf1q",
-		ButtonIcon = "github",
-	},
-})
+local rgb = Color3.fromRGB
+local hex = Color3.fromHex
+local hsv = Color3.fromHSV
 
-if getgenv then
-	getgenv().__NeverStressArmenta = Menu
-end
+local floor = math.floor
+local clamp = math.clamp
+local insert = table.insert
+local find = table.find
 
 -- ==========================================
--- CONFIGURAÇÕES E ESTADO
+-- CONFIGURAÇÕES E ESTADO (TUDO DESLIGADO AO INICIAR)
 -- ==========================================
 local config = {
 	aimbot = false,
@@ -73,7 +51,7 @@ local config = {
 	fovangle = 48,
 	fovthick = 2,
 	fovtrans = 0.5,
-	fovcolor = Color3.fromRGB(255, 255, 255),
+	fovcolor = rgb(255, 255, 255),
 	maxdist = 500,
 	prediction = 0,
 	aimkey = Enum.UserInputType.MouseButton2,
@@ -105,16 +83,17 @@ local esp_cfg = {
 	boxes = false,
 	healthbar = false,
 	tracers = false,
-	names = true,
-	healthtext = true,
-	teamcheck = true,
-	use_vis_colors = true,
+	names = false,
+	distance = false,
+	healthtext = false,
+	teamcheck = false,
+	use_vis_colors = false,
 	maxdist = 500,
 	thickness = 1.5,
-	vis_color = Color3.fromRGB(0, 255, 0),
-	hid_color = Color3.fromRGB(255, 0, 0),
-	tracer_color = Color3.fromRGB(255, 255, 255),
-	name_color = Color3.fromRGB(255, 255, 255),
+	vis_color = rgb(0, 255, 0),
+	hid_color = rgb(255, 0, 0),
+	tracer_color = rgb(255, 255, 255),
+	name_color = rgb(255, 255, 255),
 }
 
 local cross = {
@@ -122,9 +101,9 @@ local cross = {
 	size = 12,
 	gap = 8,
 	dotsize = 1,
-	color = Color3.fromRGB(255, 255, 255),
+	color = rgb(255, 255, 255),
 	outline = false,
-	outlinecolor = Color3.fromRGB(0, 0, 0),
+	outlinecolor = rgb(0, 0, 0),
 }
 
 local has_drawing = (type(Drawing) == "table" and type(Drawing.new) == "function")
@@ -145,17 +124,23 @@ end
 
 local all_drawings = {}
 local all_connections = {}
+local bound_render_steps = {}
 
 local function track_drawing(obj)
-	table.insert(all_drawings, obj)
+	insert(all_drawings, obj)
 	return obj
 end
 
 local function track_conn(conn)
 	if conn then
-		table.insert(all_connections, conn)
+		insert(all_connections, conn)
 	end
 	return conn
+end
+
+local function track_render_step(name, priority, fn)
+	insert(bound_render_steps, name)
+	run:BindToRenderStep(name, priority, fn)
 end
 
 local fovcircle = track_drawing(safe_drawing_new("Circle"))
@@ -185,7 +170,7 @@ local targettime = 0
 local fovradius = 0
 local fovradius_sq = 0
 local last_fov_vp_x, last_fov_vp_y, last_fov_angle = -1, -1, -1
-local screen_center = Vector2.zero
+local screen_center = vec2(0, 0)
 
 local ch_dirty = true
 local prev_ch = {
@@ -195,7 +180,7 @@ local prev_ch = {
 }
 
 local body_parts = {
-	"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
+	"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart", "Torso",
 	"LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
 	"LeftHand", "RightHand", "LeftUpperLeg", "RightUpperLeg",
 	"LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
@@ -214,37 +199,17 @@ local BonesR6 = {
 	{ "Torso", "Left Leg" }, { "Torso", "Right Leg" },
 }
 
-local BBOX_OFFSETS = {
-	Vector3.new(-0.5, -0.5, -0.5),
-	Vector3.new(0.5, -0.5, -0.5),
-	Vector3.new(-0.5, 0.5, -0.5),
-	Vector3.new(0.5, 0.5, -0.5),
-	Vector3.new(-0.5, -0.5, 0.5),
-	Vector3.new(0.5, -0.5, 0.5),
-	Vector3.new(-0.5, 0.5, 0.5),
-	Vector3.new(0.5, 0.5, 0.5),
-}
-
 local ray_params = RaycastParams.new()
 ray_params.FilterType = Enum.RaycastFilterType.Exclude
 ray_params.IgnoreWater = true
-local ray_filter = { nil, nil, nil }
 
-local function refresh_ray_filter()
-	ray_filter[1] = lp.Character
-	ray_filter[3] = cam
-	ray_params.FilterDescendantsInstances = ray_filter
-end
-refresh_ray_filter()
-
-local function is_part_visible(part, character)
-	if not part or not character or not lp.Character then return false end
-	ray_filter[1] = lp.Character
-	ray_filter[2] = character
-	ray_filter[3] = cam
-	ray_params.FilterDescendantsInstances = ray_filter
-	local origin = cam.CFrame.Position
-	return Workspace:Raycast(origin, part.Position - origin, ray_params) == nil
+local function check_line_of_sight(target_pos, target_char, origin)
+	if not lp.Character or not target_char then return true end
+	ray_params.FilterDescendantsInstances = { lp.Character, target_char, cam }
+	local dir = target_pos - origin
+	if dir.Magnitude <= 0.01 then return true end
+	local res = ws:Raycast(origin, dir, ray_params)
+	return res == nil
 end
 
 -- ==========================================
@@ -266,13 +231,18 @@ local function get_char_parts(plr)
 		return cached
 	end
 
-	local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
-	local head = char:FindFirstChild("Head")
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+	local head = char:FindFirstChild("Head") or hrp
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if not hrp or not head or not hum then
 		char_cache[plr] = nil
 		return nil
 	end
+
+	local foot = char:FindFirstChild("LeftFoot")
+		or char:FindFirstChild("RightFoot")
+		or char:FindFirstChild("Left Leg")
+		or char:FindFirstChild("LeftLowerLeg")
 
 	local is_r15 = hum.RigType == Enum.HumanoidRigType.R15
 	cached = {
@@ -280,31 +250,13 @@ local function get_char_parts(plr)
 		hrp = hrp,
 		head = head,
 		hum = hum,
+		foot = foot,
 		is_r15 = is_r15,
 		bones = is_r15 and BonesR15 or BonesR6,
 		bone_count = is_r15 and 14 or 5,
-		last_bbox_tick = 0,
-		bbox_cf = nil,
-		bbox_sz = nil,
 	}
 	char_cache[plr] = cached
 	return cached
-end
-
-local function refresh_char_bbox(parts, now)
-	if (now - parts.last_bbox_tick) >= 0.05 or not parts.bbox_cf then
-		parts.last_bbox_tick = now
-		local ok, cf, sz = pcall(function()
-			return parts.char:GetBoundingBox()
-		end)
-		if ok and cf and sz then
-			parts.bbox_cf = cf
-			parts.bbox_sz = sz
-		else
-			parts.bbox_cf = parts.hrp.CFrame
-			parts.bbox_sz = Vector3.new(4, 5, 2)
-		end
-	end
 end
 
 local function is_enemy_logic(plr, mode)
@@ -382,7 +334,7 @@ local function create_esp(plr)
 
 	local hp_bg = track_drawing(safe_drawing_new("Square"))
 	hp_bg.Filled = true
-	hp_bg.Color = Color3.fromRGB(15, 15, 15)
+	hp_bg.Color = rgb(15, 15, 15)
 	hp_bg.Visible = false
 
 	local hp_bar = track_drawing(safe_drawing_new("Square"))
@@ -416,7 +368,43 @@ local function create_esp(plr)
 		HealthText = hp_txt,
 		IsVisibleCached = false,
 		LastVisCheck = 0,
+		LastNameText = "",
+		LastDistM = -1,
+		LastShowName = nil,
+		LastShowDist = nil,
+		BaseName = plr.DisplayName or plr.Name,
 	}
+end
+
+local function format_name_with_dist(container, dist_m)
+	local show_n = esp_cfg.names
+	local show_d = esp_cfg.distance
+	if not show_n and not show_d then
+		return ""
+	end
+
+	if show_n == container.LastShowName
+		and show_d == container.LastShowDist
+		and (not show_d or dist_m == container.LastDistM)
+		and container.LastNameText ~= "" then
+		return container.LastNameText
+	end
+
+	container.LastShowName = show_n
+	container.LastShowDist = show_d
+	container.LastDistM = dist_m
+
+	local out = ""
+	if show_n and show_d then
+		out = string.format("%s [%dm]", container.BaseName, dist_m)
+	elseif show_n then
+		out = container.BaseName
+	else
+		out = string.format("[%dm]", dist_m)
+	end
+
+	container.LastNameText = out
+	return out
 end
 
 local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
@@ -453,14 +441,26 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 		return
 	end
 
-	if esp_cfg.use_vis_colors and (now - container.LastVisCheck) > 0.15 then
-		container.IsVisibleCached = is_part_visible(parts.hrp, parts.char)
+	if esp_cfg.use_vis_colors and (now - container.LastVisCheck) > 0.12 then
+		container.IsVisibleCached = check_line_of_sight(parts.hrp.Position, parts.char, cam_pos)
 		container.LastVisCheck = now
 	end
 
 	local active_color = (esp_cfg.use_vis_colors and container.IsVisibleCached) and esp_cfg.vis_color or esp_cfg.hid_color
 
-	-- SKELETON ESP
+	local head_pos = parts.head.Position
+	local head_top = vec3(head_pos.X, head_pos.Y + (parts.head.Size.Y * 0.5) + 0.15, head_pos.Z)
+	local foot_y = parts.foot and (parts.foot.Position.Y - (parts.foot.Size.Y * 0.5)) or (root_pos.Y - 2.6)
+	local foot_bot = vec3(root_pos.X, foot_y, root_pos.Z)
+
+	local top_s, top_on = cam:WorldToViewportPoint(head_top)
+	local bot_s, bot_on = cam:WorldToViewportPoint(foot_bot)
+
+	if not top_on or not bot_on or top_s.Z <= 0 or bot_s.Z <= 0 then
+		hide_esp_visuals(container)
+		return
+	end
+
 	if esp_cfg.skeleton then
 		local bones = parts.bones
 		local bone_count = parts.bone_count
@@ -474,8 +474,8 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 					local v1, on1 = cam:WorldToViewportPoint(p1.Position)
 					local v2, on2 = cam:WorldToViewportPoint(p2.Position)
 					if on1 and on2 and v1.Z > 0 and v2.Z > 0 then
-						line.From = Vector2.new(v1.X, v1.Y)
-						line.To = Vector2.new(v2.X, v2.Y)
+						line.From = vec2(v1.X, v1.Y)
+						line.To = vec2(v2.X, v2.Y)
 						line.Color = active_color
 						line.Thickness = esp_cfg.thickness
 						if not line.Visible then line.Visible = true end
@@ -495,49 +495,16 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 		end
 	end
 
-	-- BOUNDING BOX 3D PROJETADO (STRETCH & PITCH SAFE)
-	refresh_char_bbox(parts, now)
-	local bcf = parts.bbox_cf
-	local bsz = parts.bbox_sz
+	local top_y = math.min(top_s.Y, bot_s.Y)
+	local bot_y = math.max(top_s.Y, bot_s.Y)
+	local box_h = clamp(bot_y - top_y, 6, vp_y * 2)
+	local box_w = clamp(box_h * 0.52, 4, vp_x)
+	local center_x = root_s.X
+	local box_x = center_x - (box_w * 0.5)
 
-	local min_x, max_x = math.huge, -math.huge
-	local min_y, max_y = math.huge, -math.huge
-	local valid_corners = 0
-
-	for i = 1, 8 do
-		local off = BBOX_OFFSETS[i]
-		local world_pt = bcf:PointToWorldSpace(Vector3.new(bsz.X * off.X, bsz.Y * off.Y, bsz.Z * off.Z))
-		local sp, on = cam:WorldToViewportPoint(world_pt)
-		if on and sp.Z > 0 then
-			valid_corners += 1
-			if sp.X < min_x then min_x = sp.X end
-			if sp.X > max_x then max_x = sp.X end
-			if sp.Y < min_y then min_y = sp.Y end
-			if sp.Y > max_y then max_y = sp.Y end
-		end
-	end
-
-	if valid_corners < 2 then
-		hide_esp_visuals(container)
-		return
-	end
-
-	min_x = math.clamp(min_x, -vp_x, vp_x * 2)
-	max_x = math.clamp(max_x, -vp_x, vp_x * 2)
-	min_y = math.clamp(min_y, -vp_y, vp_y * 2)
-	max_y = math.clamp(max_y, -vp_y, vp_y * 2)
-
-	local box_w = math.clamp(max_x - min_x, 4, vp_x * 2)
-	local box_h = math.clamp(max_y - min_y, 6, vp_y * 2)
-	local box_x = min_x
-	local top_y = min_y
-	local bot_y = top_y + box_h
-	local center_x = box_x + (box_w * 0.5)
-
-	-- 2D BOX
 	if esp_cfg.boxes then
-		container.Box.Size = Vector2.new(box_w, box_h)
-		container.Box.Position = Vector2.new(box_x, top_y)
+		container.Box.Size = vec2(box_w, box_h)
+		container.Box.Position = vec2(box_x, top_y)
 		container.Box.Color = active_color
 		container.Box.Thickness = esp_cfg.thickness
 		if not container.Box.Visible then container.Box.Visible = true end
@@ -545,23 +512,22 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 		container.Box.Visible = false
 	end
 
-	-- HEALTH BAR & HEALTH TEXT
-	local hp = math.max(0, math.floor(parts.hum.Health))
-	local max_hp = math.max(1, math.floor(parts.hum.MaxHealth))
-	local hp_pct = math.clamp(hp / max_hp, 0, 1)
-	local hp_color = Color3.fromRGB(math.floor(255 * (1 - hp_pct)), math.floor(255 * hp_pct), 0)
+	local hp = math.max(0, floor(parts.hum.Health))
+	local max_hp = math.max(1, floor(parts.hum.MaxHealth))
+	local hp_pct = clamp(hp / max_hp, 0, 1)
+	local hp_color = rgb(floor(255 * (1 - hp_pct)), floor(255 * hp_pct), 0)
 
 	if esp_cfg.healthbar then
 		local bar_w = 3
 		local bar_x = box_x - bar_w - 3
 		local bar_h = box_h * hp_pct
 
-		container.HealthBarBG.Size = Vector2.new(bar_w, box_h)
-		container.HealthBarBG.Position = Vector2.new(bar_x, top_y)
+		container.HealthBarBG.Size = vec2(bar_w, box_h)
+		container.HealthBarBG.Position = vec2(bar_x, top_y)
 		if not container.HealthBarBG.Visible then container.HealthBarBG.Visible = true end
 
-		container.HealthBar.Size = Vector2.new(bar_w, bar_h)
-		container.HealthBar.Position = Vector2.new(bar_x, top_y + (box_h - bar_h))
+		container.HealthBar.Size = vec2(bar_w, bar_h)
+		container.HealthBar.Position = vec2(bar_x, top_y + (box_h - bar_h))
 		container.HealthBar.Color = hp_color
 		if not container.HealthBar.Visible then container.HealthBar.Visible = true end
 	else
@@ -569,10 +535,9 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 		if container.HealthBar.Visible then container.HealthBar.Visible = false end
 	end
 
-	-- TRACERS
 	if esp_cfg.tracers then
-		container.Tracer.From = Vector2.new(vp_x * 0.5, vp_y)
-		container.Tracer.To = Vector2.new(center_x, bot_y)
+		container.Tracer.From = vec2(vp_x * 0.5, vp_y)
+		container.Tracer.To = vec2(center_x, bot_y)
 		container.Tracer.Color = esp_cfg.tracer_color
 		container.Tracer.Thickness = esp_cfg.thickness
 		if not container.Tracer.Visible then container.Tracer.Visible = true end
@@ -580,20 +545,24 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 		container.Tracer.Visible = false
 	end
 
-	-- NAMES
-	if esp_cfg.names then
-		container.Name.Text = plr.DisplayName or plr.Name
-		container.Name.Position = Vector2.new(center_x, top_y - 15)
-		container.Name.Color = esp_cfg.name_color
-		if not container.Name.Visible then container.Name.Visible = true end
+	if esp_cfg.names or esp_cfg.distance then
+		local dist_m = floor(math.sqrt(dist_sq) * 0.28 + 0.5)
+		local label = format_name_with_dist(container, dist_m)
+		if label ~= "" then
+			container.Name.Text = label
+			container.Name.Position = vec2(center_x, top_y - 15)
+			container.Name.Color = esp_cfg.name_color
+			if not container.Name.Visible then container.Name.Visible = true end
+		elseif container.Name.Visible then
+			container.Name.Visible = false
+		end
 	elseif container.Name.Visible then
 		container.Name.Visible = false
 	end
 
-	-- HEALTH TEXT
 	if esp_cfg.healthtext then
 		container.HealthText.Text = string.format("%d HP", hp)
-		container.HealthText.Position = Vector2.new(center_x, bot_y + 2)
+		container.HealthText.Position = vec2(center_x, bot_y + 2)
 		container.HealthText.Color = hp_color
 		if not container.HealthText.Visible then container.HealthText.Visible = true end
 	elseif container.HealthText.Visible then
@@ -601,15 +570,7 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 	end
 end
 
-local last_esp_step = 0
-local ESP_STEP_INTERVAL = 1 / 60
-
 local function update_esp_all(now, cam_pos, vp_x, vp_y)
-	if (now - last_esp_step) < ESP_STEP_INTERVAL then
-		return
-	end
-	last_esp_step = now
-
 	for plr, container in pairs(esp_containers) do
 		update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 	end
@@ -630,9 +591,9 @@ local function on_player_added(plr)
 	esp_player_conns[plr] = { c1, c2 }
 end
 
-track_conn(Players.PlayerAdded:Connect(on_player_added))
-track_conn(Players.PlayerRemoving:Connect(remove_esp))
-for _, p in ipairs(Players:GetPlayers()) do
+track_conn(players.PlayerAdded:Connect(on_player_added))
+track_conn(players.PlayerRemoving:Connect(remove_esp))
+for _, p in ipairs(players:GetPlayers()) do
 	on_player_added(p)
 end
 
@@ -644,7 +605,7 @@ local function drawfov(vp_x, vp_y)
 		last_fov_vp_x = vp_x
 		last_fov_vp_y = vp_y
 		last_fov_angle = config.fovangle
-		screen_center = Vector2.new(vp_x * 0.5, vp_y * 0.5)
+		screen_center = vec2(vp_x * 0.5, vp_y * 0.5)
 		fovradius = math.tan(math.rad(config.fovangle * 0.5)) * (vp_y * 0.5)
 		fovradius_sq = fovradius * fovradius
 		fovcircle.Position = screen_center
@@ -697,26 +658,26 @@ local function drawcross(vp_x, vp_y)
 	local s, g = cross.size, cross.gap
 
 	if cross.outline then
-		choutline.top.From = Vector2.new(cx + 1, cy - g + 1)
-		choutline.top.To = Vector2.new(cx + 1, cy - g - s + 1)
+		choutline.top.From = vec2(cx + 1, cy - g + 1)
+		choutline.top.To = vec2(cx + 1, cy - g - s + 1)
 		choutline.top.Color = cross.outlinecolor
 		choutline.top.Thickness = 3
 		choutline.top.Visible = true
 
-		choutline.bottom.From = Vector2.new(cx + 1, cy + g + 1)
-		choutline.bottom.To = Vector2.new(cx + 1, cy + g + s + 1)
+		choutline.bottom.From = vec2(cx + 1, cy + g + 1)
+		choutline.bottom.To = vec2(cx + 1, cy + g + s + 1)
 		choutline.bottom.Color = cross.outlinecolor
 		choutline.bottom.Thickness = 3
 		choutline.bottom.Visible = true
 
-		choutline.left.From = Vector2.new(cx - g + 1, cy + 1)
-		choutline.left.To = Vector2.new(cx - g - s + 1, cy + 1)
+		choutline.left.From = vec2(cx - g + 1, cy + 1)
+		choutline.left.To = vec2(cx - g - s + 1, cy + 1)
 		choutline.left.Color = cross.outlinecolor
 		choutline.left.Thickness = 3
 		choutline.left.Visible = true
 
-		choutline.right.From = Vector2.new(cx + g + 1, cy + 1)
-		choutline.right.To = Vector2.new(cx + g + s + 1, cy + 1)
+		choutline.right.From = vec2(cx + g + 1, cy + 1)
+		choutline.right.To = vec2(cx + g + s + 1, cy + 1)
 		choutline.right.Color = cross.outlinecolor
 		choutline.right.Thickness = 3
 		choutline.right.Visible = true
@@ -726,31 +687,31 @@ local function drawcross(vp_x, vp_y)
 		end
 	end
 
-	chlines.top.From = Vector2.new(cx, cy - g)
-	chlines.top.To = Vector2.new(cx, cy - g - s)
+	chlines.top.From = vec2(cx, cy - g)
+	chlines.top.To = vec2(cx, cy - g - s)
 	chlines.top.Color = cross.color
 	chlines.top.Thickness = 1
 	chlines.top.Visible = true
 
-	chlines.bottom.From = Vector2.new(cx, cy + g)
-	chlines.bottom.To = Vector2.new(cx, cy + g + s)
+	chlines.bottom.From = vec2(cx, cy + g)
+	chlines.bottom.To = vec2(cx, cy + g + s)
 	chlines.bottom.Color = cross.color
 	chlines.bottom.Thickness = 1
 	chlines.bottom.Visible = true
 
-	chlines.left.From = Vector2.new(cx - g, cy)
-	chlines.left.To = Vector2.new(cx - g - s, cy)
+	chlines.left.From = vec2(cx - g, cy)
+	chlines.left.To = vec2(cx - g - s, cy)
 	chlines.left.Color = cross.color
 	chlines.left.Thickness = 1
 	chlines.left.Visible = true
 
-	chlines.right.From = Vector2.new(cx + g, cy)
-	chlines.right.To = Vector2.new(cx + g + s, cy)
+	chlines.right.From = vec2(cx + g, cy)
+	chlines.right.To = vec2(cx + g + s, cy)
 	chlines.right.Color = cross.color
 	chlines.right.Thickness = 1
 	chlines.right.Visible = true
 
-	chdot.Position = Vector2.new(cx, cy)
+	chdot.Position = vec2(cx, cy)
 	chdot.Radius = cross.dotsize
 	chdot.Color = cross.color
 	chdot.Filled = true
@@ -769,9 +730,10 @@ local function normalize_aim_key(raw)
 			return raw
 		end
 	elseif type(raw) == "string" then
-		local kc = Enum.KeyCode[raw]
+		local clean = raw:gsub("^Enum%.KeyCode%.", ""):gsub("^Enum%.UserInputType%.", "")
+		local kc = Enum.KeyCode[clean]
 		if kc then return kc end
-		local uit = Enum.UserInputType[raw]
+		local uit = Enum.UserInputType[clean]
 		if uit then return uit end
 	end
 	return config.aimkey
@@ -783,7 +745,7 @@ local function matches_aim_input(input, bind)
 	end
 	if bind.EnumType == Enum.KeyCode then
 		return input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == bind
-	elseif bind.EnumType == Enum.UserInputType.UserInputType then
+	elseif bind.EnumType == Enum.UserInputType then
 		return input.UserInputType == bind
 	end
 	return false
@@ -805,13 +767,16 @@ end
 
 local function wallchecks(targetpart, char, origin)
 	if not config.wallcheck then return true end
-	local dir = targetpart.Position - origin
-	if dir.Magnitude <= 0.001 then return true end
-	local res = Workspace:Raycast(origin, dir, ray_params)
-	if res and res.Instance and not res.Instance:IsDescendantOf(char) then
-		return false
+	return check_line_of_sight(targetpart.Position, char, origin)
+end
+
+local function resolve_char_part(char, part_name)
+	local p = char:FindFirstChild(part_name)
+	if p and p:IsA("BasePart") then return p end
+	if part_name == "Head" then
+		return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
 	end
-	return true
+	return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
 end
 
 local function closest(char, center, r_fov_sq, use_fov)
@@ -842,7 +807,7 @@ local function gettarget(cam_pos, center)
 	local use_fov = config.fov
 	local r_fov_sq = fovradius_sq
 
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(players:GetPlayers()) do
 		if not canhit(plr) then continue end
 		local parts = get_char_parts(plr)
 		if not parts then continue end
@@ -862,7 +827,7 @@ local function gettarget(cam_pos, center)
 			part, d_sq = closest(char, center, r_fov_sq, use_fov)
 			if not part or d_sq >= best_dist_sq then continue end
 		else
-			part = char:FindFirstChild(config.part)
+			part = resolve_char_part(char, config.part)
 			if not part or not part:IsA("BasePart") then continue end
 			local screenpos, on = cam:WorldToViewportPoint(part.Position)
 			if not on or screenpos.Z <= 0 then continue end
@@ -885,7 +850,7 @@ end
 
 local function predict(part, char)
 	if config.prediction <= 0 then return part.Position end
-	local plr = Players:GetPlayerFromCharacter(char)
+	local plr = players:GetPlayerFromCharacter(char)
 	local parts = plr and char_cache[plr]
 	local hrp = (parts and parts.hrp) or char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return part.Position end
@@ -897,7 +862,7 @@ local function shoot(part, char, dt)
 
 	if config.aimshake > 0 then
 		local shake = config.aimshake / 10
-		pos = pos + Vector3.new(
+		pos = pos + vec3(
 			(math.random() * 2 - 1) * shake,
 			(math.random() * 2 - 1) * shake,
 			(math.random() * 2 - 1) * shake
@@ -905,36 +870,38 @@ local function shoot(part, char, dt)
 	end
 
 	local cam_pos = cam.CFrame.Position
+	local look = CFrame.lookAt(cam_pos, pos)
 
 	if config.aimmethod == "Mouse" then
 		local screen, on = cam:WorldToViewportPoint(pos)
 		if not on or screen.Z <= 0 then return end
 
-		local mouse = UserInputService:GetMouseLocation()
-		local dx = screen.X - mouse.X
-		local dy = screen.Y - mouse.Y
+		local mouse_pos = uis:GetMouseLocation()
+		local dx = screen.X - mouse_pos.X
+		local dy = screen.Y - mouse_pos.Y
 		local dist = math.sqrt(dx * dx + dy * dy)
 
-		if dist > 1 then
-			local alpha = 1 - math.exp(-math.max(0.01, config.smooth2d * 25) * dt)
-			local clampedX = math.clamp((dx / dist) * dist * alpha, -config.threshold2d, config.threshold2d)
-			local clampedY = math.clamp((dy / dist) * dist * alpha, -config.threshold2d, config.threshold2d)
-
+		if dist > 0.5 then
+			local alpha = clamp(config.smooth2d, 0.05, 1)
+			local move_x = clamp(dx * alpha, -config.threshold2d, config.threshold2d)
+			local move_y = clamp(dy * alpha, -config.threshold2d, config.threshold2d)
 			if mousemoverel then
-				mousemoverel(clampedX, clampedY)
+				mousemoverel(move_x, move_y)
+			else
+				cam.CFrame = cam.CFrame:Lerp(look, alpha)
 			end
 		end
 	elseif config.aimmethod == "Instant" or config.aimmethod == "Camera" then
-		cam.CFrame = CFrame.lookAt(cam_pos, pos)
+		cam.CFrame = look
 	else
-		local look = CFrame.lookAt(cam_pos, pos)
-		local alpha = 1 - math.exp(-math.max(0.01, config.smooth3d * 25) * dt)
+		local alpha = clamp(1 - config.smooth3d, 0.05, 1)
 		cam.CFrame = cam.CFrame:Lerp(look, alpha)
 	end
 end
 
-track_conn(UserInputService.InputBegan:Connect(function(input, gp)
+track_conn(uis.InputBegan:Connect(function(input, gp)
 	if gp then return end
+	if not config.aimbot then return end
 	if matches_aim_input(input, config.aimkey) then
 		if config.aimmode == "Hold" then
 			aiming = true
@@ -948,7 +915,7 @@ track_conn(UserInputService.InputBegan:Connect(function(input, gp)
 	end
 end))
 
-track_conn(UserInputService.InputEnded:Connect(function(input)
+track_conn(uis.InputEnded:Connect(function(input)
 	if matches_aim_input(input, config.aimkey) then
 		if config.aimmode == "Hold" then
 			aiming = false
@@ -987,7 +954,7 @@ local function startws()
 	if not hum or not root then return end
 
 	if player.ws_method == "Vector" then
-		player.ws_conn = RunService.Heartbeat:Connect(function(dt)
+		player.ws_conn = run.Heartbeat:Connect(function(dt)
 			if not player.ws_on then return end
 			local c = lp.Character
 			local r = c and c:FindFirstChild("HumanoidRootPart")
@@ -999,7 +966,7 @@ local function startws()
 			end
 		end)
 	elseif player.ws_method == "CFrame" then
-		player.ws_conn = RunService.Heartbeat:Connect(function(dt)
+		player.ws_conn = run.Heartbeat:Connect(function(dt)
 			if not player.ws_on then return end
 			local c = lp.Character
 			local r = c and c:FindFirstChild("HumanoidRootPart")
@@ -1013,18 +980,18 @@ local function startws()
 		end)
 	elseif player.ws_method == "BodyVelocity" then
 		local bv = Instance.new("BodyVelocity")
-		bv.MaxForce = Vector3.new(math.huge, 0, math.huge)
-		bv.Velocity = Vector3.zero
+		bv.MaxForce = vec3(math.huge, 0, math.huge)
+		bv.Velocity = vec3(0, 0, 0)
 		bv.Parent = root
 		player.ws_bv = bv
 
-		player.ws_conn = RunService.Heartbeat:Connect(function()
+		player.ws_conn = run.Heartbeat:Connect(function()
 			if not player.ws_on or not player.ws_bv then return end
 			local c = lp.Character
 			local h = c and c:FindFirstChildOfClass("Humanoid")
 			if not h then return end
 			local dir = h.MoveDirection
-			player.ws_bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * player.ws_value) or Vector3.zero
+			player.ws_bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * player.ws_value) or vec3(0, 0, 0)
 		end)
 	elseif player.ws_method == "AlignPosition" then
 		local attach = Instance.new("Attachment")
@@ -1039,7 +1006,7 @@ local function startws()
 		align.Parent = root
 		player.ws_align = align
 
-		player.ws_conn = RunService.Heartbeat:Connect(function()
+		player.ws_conn = run.Heartbeat:Connect(function()
 			if not player.ws_on or not player.ws_align then return end
 			local c = lp.Character
 			local h = c and c:FindFirstChildOfClass("Humanoid")
@@ -1072,14 +1039,14 @@ local function stopfly()
 end
 
 local function get_fly_dir()
-	local dir = Vector3.zero
-	if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
-	if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
-	if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
-	if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
-	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
-	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then dir -= Vector3.new(0, 1, 0) end
-	return (dir.Magnitude > 0) and dir.Unit or Vector3.zero
+	local dir = vec3(0, 0, 0)
+	if uis:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
+	if uis:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
+	if uis:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
+	if uis:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
+	if uis:IsKeyDown(Enum.KeyCode.Space) then dir += vec3(0, 1, 0) end
+	if uis:IsKeyDown(Enum.KeyCode.LeftShift) then dir -= vec3(0, 1, 0) end
+	return (dir.Magnitude > 0) and dir.Unit or vec3(0, 0, 0)
 end
 
 local function startfly()
@@ -1093,11 +1060,11 @@ local function startfly()
 
 	if config.flymethod == "BodyVelocity" then
 		local bv = Instance.new("BodyVelocity")
-		bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-		bv.Velocity = Vector3.zero
+		bv.MaxForce = vec3(math.huge, math.huge, math.huge)
+		bv.Velocity = vec3(0, 0, 0)
 		bv.Parent = root
 
-		fly_conn = RunService.RenderStepped:Connect(function()
+		fly_conn = run.RenderStepped:Connect(function()
 			if not config.fly then
 				bv:Destroy()
 				stopfly()
@@ -1117,7 +1084,7 @@ local function startfly()
 		align.Position = root.Position
 		align.Parent = root
 
-		fly_conn = RunService.RenderStepped:Connect(function(dt)
+		fly_conn = run.RenderStepped:Connect(function(dt)
 			if not config.fly then
 				align:Destroy()
 				attach:Destroy()
@@ -1132,14 +1099,14 @@ local function startfly()
 		hum:ChangeState(Enum.HumanoidStateType.Swimming)
 
 		local pos = root.Position
-		fly_conn = RunService.RenderStepped:Connect(function(dt)
+		fly_conn = run.RenderStepped:Connect(function(dt)
 			if not config.fly then
 				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
 				stopfly()
 				return
 			end
 
-			root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+			root.AssemblyLinearVelocity = vec3(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
 			local target = pos + (get_fly_dir() * config.flyspeed * dt)
 			local look_target = target + cam.CFrame.LookVector
 			local alpha = 1 - math.exp(-math.max(0.01, config.flysmooth * 25) * dt)
@@ -1152,7 +1119,7 @@ end
 local spin_conn = nil
 local function update_spin_state()
 	if config.spin and not spin_conn then
-		spin_conn = RunService.RenderStepped:Connect(function(dt)
+		spin_conn = run.RenderStepped:Connect(function(dt)
 			if not config.spin then return end
 			local char = lp.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -1164,10 +1131,10 @@ local function update_spin_state()
 				if not bav then
 					bav = Instance.new("BodyAngularVelocity")
 					bav.Name = "SpinBAV"
-					bav.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+					bav.MaxTorque = vec3(math.huge, math.huge, math.huge)
 					bav.Parent = part
 				end
-				bav.AngularVelocity = Vector3.new(0, config.spinspeed, 0)
+				bav.AngularVelocity = vec3(0, config.spinspeed, 0)
 			else
 				part.CFrame = part.CFrame * CFrame.Angles(0, math.rad(config.spinspeed) * dt, 0)
 			end
@@ -1185,7 +1152,6 @@ local function update_spin_state()
 end
 
 local function charload(char)
-	refresh_ray_filter()
 	task.spawn(function()
 		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
 		if not hum then return end
@@ -1203,18 +1169,2092 @@ if lp.Character then charload(lp.Character) end
 track_conn(lp.CharacterAdded:Connect(charload))
 
 -- ==========================================
--- RENDER LOOP
+-- MILENIUM LIBRARY INIT
 -- ==========================================
-local init_vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+local function safe_makefolder(p)
+	if type(makefolder) == "function" then pcall(makefolder, p) end
+end
+local function safe_isfile(p)
+	if type(isfile) == "function" then
+		local ok, res = pcall(isfile, p)
+		return ok and res
+	end
+	return false
+end
+local function safe_writefile(p, d)
+	if type(writefile) == "function" then pcall(writefile, p, d) end
+end
+local function safe_delfile(p)
+	if type(delfile) == "function" then pcall(delfile, p) end
+end
+local function safe_readfile(p)
+	if type(readfile) == "function" then
+		local ok, res = pcall(readfile, p)
+		if ok then return res end
+	end
+	return "{}"
+end
+local function safe_listfiles(p)
+	if type(listfiles) == "function" then
+		local ok, res = pcall(listfiles, p)
+		if ok and type(res) == "table" then return res end
+	end
+	return {}
+end
+
+getgenv().library = {
+	directory = "milenium",
+	folders = {
+		"/fonts",
+		"/configs",
+	},
+	flags = {},
+	config_flags = {},
+	connections = {},
+	notifications = { notifs = {} },
+	current_open = nil,
+}
+
+local themes = {
+	preset = {
+		accent = rgb(155, 150, 219),
+	},
+	utility = {
+		accent = {
+			BackgroundColor3 = {},
+			TextColor3 = {},
+			ImageColor3 = {},
+			ScrollBarImageColor3 = {},
+		},
+	},
+}
+
+local keys = {
+	[Enum.KeyCode.LeftShift] = "LS",
+	[Enum.KeyCode.RightShift] = "RS",
+	[Enum.KeyCode.LeftControl] = "LC",
+	[Enum.KeyCode.RightControl] = "RC",
+	[Enum.KeyCode.Insert] = "INS",
+	[Enum.KeyCode.Backspace] = "BS",
+	[Enum.KeyCode.Return] = "Ent",
+	[Enum.KeyCode.LeftAlt] = "LA",
+	[Enum.KeyCode.RightAlt] = "RA",
+	[Enum.KeyCode.CapsLock] = "CAPS",
+	[Enum.KeyCode.One] = "1",
+	[Enum.KeyCode.Two] = "2",
+	[Enum.KeyCode.Three] = "3",
+	[Enum.KeyCode.Four] = "4",
+	[Enum.KeyCode.Five] = "5",
+	[Enum.KeyCode.Six] = "6",
+	[Enum.KeyCode.Seven] = "7",
+	[Enum.KeyCode.Eight] = "8",
+	[Enum.KeyCode.Nine] = "9",
+	[Enum.KeyCode.Zero] = "0",
+	[Enum.KeyCode.Minus] = "-",
+	[Enum.KeyCode.Equals] = "=",
+	[Enum.UserInputType.MouseButton1] = "MB1",
+	[Enum.UserInputType.MouseButton2] = "MB2",
+	[Enum.UserInputType.MouseButton3] = "MB3",
+	[Enum.KeyCode.Escape] = "ESC",
+	[Enum.KeyCode.Space] = "SPC",
+}
+
+local library = getgenv().library
+library.__index = library
+
+for _, path in ipairs(library.folders) do
+	safe_makefolder(library.directory .. path)
+end
+
+local flags = library.flags
+local config_flags = library.config_flags
+local notifications = library.notifications
+
+local fonts = {}
+do
+	local function Register_Font(Name, Weight, Style, Asset)
+		if type(getcustomasset) ~= "function" then
+			return Font.fromEnum(Enum.Font.GothamMedium)
+		end
+		if not safe_isfile(Asset.Id) then
+			safe_writefile(Asset.Id, Asset.Font)
+		end
+		if safe_isfile(Name .. ".font") then
+			safe_delfile(Name .. ".font")
+		end
+		local Data = {
+			name = Name,
+			faces = {
+				{
+					name = "Normal",
+					weight = Weight,
+					style = Style,
+					assetId = getcustomasset(Asset.Id),
+				},
+			},
+		}
+		safe_writefile(Name .. ".font", http_service:JSONEncode(Data))
+		return Font.new(getcustomasset(Name .. ".font"), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+	end
+
+	local ok_m, med_bytes = pcall(function()
+		return game:HttpGet("https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/Inter_28pt-Medium.ttf")
+	end)
+	local ok_s, semi_bytes = pcall(function()
+		return game:HttpGet("https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/Inter_28pt-SemiBold.ttf")
+	end)
+
+	fonts = {
+		small = (ok_m and med_bytes) and Register_Font("Medium", 200, "Normal", { Id = "Medium.ttf", Font = med_bytes }) or Font.fromEnum(Enum.Font.Gotham),
+		font = (ok_s and semi_bytes) and Register_Font("SemiBold", 200, "Normal", { Id = "SemiBold.ttf", Font = semi_bytes }) or Font.fromEnum(Enum.Font.GothamBold),
+	}
+end
+
+function library:tween(obj, properties, easing_style, time)
+	local tween = tween_service:Create(obj, TweenInfo.new(time or 0.2, easing_style or Enum.EasingStyle.Quint, Enum.EasingDirection.InOut, 0, false, 0), properties)
+	tween:Play()
+	return tween
+end
+
+function library:connection(signal, callback)
+	local connection = signal:Connect(callback)
+	insert(library.connections, connection)
+	return connection
+end
+
+function library:create(instance, options)
+	local ins = Instance.new(instance)
+	for prop, value in pairs(options) do
+		ins[prop] = value
+	end
+	return ins
+end
+
+function library:apply_theme(instance, theme, property)
+	insert(themes.utility[theme][property], instance)
+end
+
+function library:update_theme(theme_name, new_color)
+	for prop_name, list in pairs(themes.utility[theme_name]) do
+		for _, object in ipairs(list) do
+			if object and object.Parent then
+				object[prop_name] = new_color
+			end
+		end
+	end
+	themes.preset[theme_name] = new_color
+end
+
+function library:round(number, float)
+	local multiplier = 1 / (float or 1)
+	return floor(number * multiplier + 0.5) / multiplier
+end
+
+function library:close_element(new_path)
+	local open_element = library.current_open
+	if open_element and new_path ~= open_element then
+		if open_element.set_visible then
+			open_element.set_visible(false)
+		end
+		open_element.open = false
+	end
+	if new_path ~= open_element then
+		library.current_open = new_path or nil
+	end
+end
+
+local function count_dict(tbl)
+	local n = 0
+	for _ in pairs(tbl) do n += 1 end
+	return n
+end
+
+function library:next_flag()
+	return string.format("flagnumber%s", count_dict(library.flags) + 1)
+end
+
+function library:draggify(frame)
+	local dragging = false
+	local start_pos = frame.Position
+	local start_input = nil
+
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			start_input = input.Position
+			start_pos = frame.Position
+		end
+	end)
+
+	frame.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+		end
+	end)
+
+	library:connection(uis.InputChanged, function(input)
+		if dragging and input.UserInputType == Enum.UserInputType.MouseMovement and start_input then
+			local vp_x = cam and cam.ViewportSize.X or 1280
+			local vp_y = cam and cam.ViewportSize.Y or 720
+			local next_pos = dim2(
+				0,
+				clamp(start_pos.X.Offset + (input.Position.X - start_input.X), 0, math.max(0, vp_x - frame.Size.X.Offset)),
+				0,
+				clamp(start_pos.Y.Offset + (input.Position.Y - start_input.Y), 0, math.max(0, vp_y - frame.Size.Y.Offset))
+			)
+			frame.Position = next_pos
+			library:close_element()
+		end
+	end)
+end
+
+function library:resizify(frame)
+	local handle = Instance.new("TextButton")
+	handle.Position = dim2(1, -12, 1, -12)
+	handle.Size = dim2(0, 12, 0, 12)
+	handle.BackgroundTransparency = 1
+	handle.Text = ""
+	handle.Parent = frame
+
+	local resizing = false
+	local start_size = frame.Size
+	local start_input = nil
+	local og_size = frame.Size
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			resizing = true
+			start_input = input.Position
+			start_size = frame.Size
+		end
+	end)
+
+	handle.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			resizing = false
+		end
+	end)
+
+	library:connection(uis.InputChanged, function(input)
+		if resizing and input.UserInputType == Enum.UserInputType.MouseMovement and start_input then
+			local vp_x = cam and cam.ViewportSize.X or 1280
+			local vp_y = cam and cam.ViewportSize.Y or 720
+			frame.Size = dim2(
+				0,
+				clamp(start_size.X.Offset + (input.Position.X - start_input.X), og_size.X.Offset, vp_x),
+				0,
+				clamp(start_size.Y.Offset + (input.Position.Y - start_input.Y), og_size.Y.Offset, vp_y)
+			)
+		end
+	end)
+end
+
+function library:convert_enum(enum_str)
+	local enum_table = Enum
+	for part in string.gmatch(tostring(enum_str), "[%w_]+") do
+		if part ~= "Enum" and enum_table then
+			enum_table = enum_table[part]
+		end
+	end
+	return enum_table
+end
+
+local config_holder = nil
+function library:update_config_list()
+	if not config_holder then return end
+	local list = {}
+	for _, file in ipairs(safe_listfiles(library.directory .. "/configs")) do
+		local name = file:gsub(library.directory .. "/configs\\", ""):gsub(".cfg", ""):gsub(library.directory .. "\\configs\\", ""):gsub(".*/", "")
+		insert(list, name)
+	end
+	config_holder.refresh_options(list)
+end
+
+function library:get_config()
+	local out = {}
+	for k, v in pairs(flags) do
+		if type(v) == "table" and v.key ~= nil then
+			out[k] = { active = v.active, mode = v.mode, key = tostring(v.key) }
+		elseif type(v) == "table" and v.Color and typeof(v.Color) == "Color3" then
+			out[k] = { Color = v.Color:ToHex(), Transparency = v.Transparency or 0 }
+		else
+			out[k] = v
+		end
+	end
+	return http_service:JSONEncode(out)
+end
+
+function library:load_config(config_json)
+	local ok, decoded = pcall(function()
+		return http_service:JSONDecode(config_json)
+	end)
+	if not ok or type(decoded) ~= "table" then return end
+	for k, v in pairs(decoded) do
+		if k ~= "config_name_list" then
+			local setter = library.config_flags[k]
+			if setter then
+				if type(v) == "table" and v.Color then
+					setter(hex(v.Color), v.Transparency or 0)
+				else
+					setter(v)
+				end
+			end
+		end
+	end
+end
+
+function library:unload_menu()
+	if library.items then library.items:Destroy() end
+	if library.other then library.other:Destroy() end
+	for _, conn in ipairs(library.connections) do
+		if conn and conn.Connected then conn:Disconnect() end
+	end
+	table.clear(library.connections)
+end
+
+-- ==========================================
+-- MILENIUM COMPONENTS
+-- ==========================================
+function notifications:refresh_notifs()
+	local offset = 50
+	for _, v in pairs(notifications.notifs) do
+		if v and v.Parent then
+			library:tween(v, { Position = dim_offset(20, offset) }, Enum.EasingStyle.Quad, 0.35)
+			offset += (v.AbsoluteSize.Y + 10)
+		end
+	end
+end
+
+function notifications:create_notification(options)
+	local cfg = {
+		name = options.name or "NeverStress",
+		info = options.info or "",
+		lifetime = options.lifetime or 3,
+		items = {},
+	}
+
+	local items = cfg.items
+	items.notification = library:create("Frame", {
+		Parent = library.items,
+		Size = dim2(0, 220, 0, 52),
+		Position = dim_offset(20, 50),
+		BorderSizePixel = 0,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = rgb(14, 14, 16),
+		ZIndex = 50,
+	})
+	library:create("UICorner", { Parent = items.notification, CornerRadius = dim(0, 4) })
+	library:create("UIStroke", { Color = rgb(25, 25, 31), Parent = items.notification })
+
+	items.title = library:create("TextLabel", {
+		FontFace = fonts.font,
+		TextColor3 = rgb(255, 255, 255),
+		Text = cfg.name,
+		Parent = items.notification,
+		BackgroundTransparency = 1,
+		Position = dim2(0, 8, 0, 6),
+		Size = dim2(1, -16, 0, 16),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 14,
+		ZIndex = 51,
+	})
+
+	items.info = library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(155, 155, 160),
+		Text = cfg.info,
+		Parent = items.notification,
+		BackgroundTransparency = 1,
+		Position = dim2(0, 8, 0, 24),
+		Size = dim2(1, -16, 0, 0),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextWrapped = true,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		TextSize = 13,
+		ZIndex = 51,
+	})
+	library:create("UIPadding", { Parent = items.info, PaddingBottom = dim(0, 14) })
+
+	items.bar = library:create("Frame", {
+		AnchorPoint = vec2(0, 1),
+		Parent = items.notification,
+		Position = dim2(0, 4, 1, -4),
+		Size = dim2(0, 0, 0, 4),
+		BorderSizePixel = 0,
+		BackgroundColor3 = themes.preset.accent,
+		ZIndex = 52,
+	})
+	library:apply_theme(items.bar, "accent", "BackgroundColor3")
+	library:create("UICorner", { Parent = items.bar, CornerRadius = dim(0, 999) })
+
+	local idx = #notifications.notifs + 1
+	notifications.notifs[idx] = items.notification
+	notifications:refresh_notifs()
+	library:tween(items.bar, { Size = dim2(1, -8, 0, 4) }, Enum.EasingStyle.Linear, cfg.lifetime)
+
+	task.delay(cfg.lifetime, function()
+		notifications.notifs[idx] = nil
+		if items.notification and items.notification.Parent then
+			items.notification:Destroy()
+		end
+		notifications:refresh_notifs()
+	end)
+end
+
+function library:window(properties)
+	local cfg = {
+		name = properties.name or properties.Name or "Never",
+		suffix = properties.suffix or properties.Suffix or "Stress",
+		game_name = properties.gameInfo or properties.GameInfo or "Roblox PvP",
+		size = properties.size or properties.Size or dim2(0, 740, 0, 560),
+		selected_tab = nil,
+		items = {},
+	}
+
+	library.items = library:create("ScreenGui", {
+		Parent = coregui,
+		Name = "\0",
+		Enabled = true,
+		ZIndexBehavior = Enum.ZIndexBehavior.Global,
+		IgnoreGuiInset = true,
+	})
+
+	library.other = library:create("ScreenGui", {
+		Parent = coregui,
+		Name = "\0",
+		Enabled = true,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		IgnoreGuiInset = true,
+	})
+
+	library.cache = library:create("Folder", { Name = "MileniumCache" })
+
+	local items = cfg.items
+	items.main = library:create("Frame", {
+		Parent = library.items,
+		Size = cfg.size,
+		Position = dim2(0.5, -cfg.size.X.Offset / 2, 0.5, -cfg.size.Y.Offset / 2),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(14, 14, 16),
+	})
+	items.main.Position = dim2(0, items.main.AbsolutePosition.X, 0, items.main.AbsolutePosition.Y)
+	library:create("UICorner", { Parent = items.main, CornerRadius = dim(0, 10) })
+	library:create("UIStroke", { Color = rgb(23, 23, 29), Parent = items.main, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+
+	items.side_frame = library:create("Frame", {
+		Parent = items.main,
+		BackgroundTransparency = 1,
+		Size = dim2(0, 196, 1, -25),
+		BorderSizePixel = 0,
+	})
+	library:create("Frame", {
+		AnchorPoint = vec2(1, 0),
+		Parent = items.side_frame,
+		Position = dim2(1, 0, 0, 0),
+		Size = dim2(0, 1, 1, 0),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(21, 21, 23),
+	})
+
+	items.button_holder = library:create("Frame", {
+		Parent = items.side_frame,
+		BackgroundTransparency = 1,
+		Position = dim2(0, 0, 0, 68),
+		Size = dim2(1, 0, 1, -68),
+		BorderSizePixel = 0,
+	})
+	cfg.button_holder = items.button_holder
+	library:create("UIListLayout", { Parent = items.button_holder, Padding = dim(0, 5), SortOrder = Enum.SortOrder.LayoutOrder })
+	library:create("UIPadding", { PaddingTop = dim(0, 12), PaddingBottom = dim(0, 24), PaddingRight = dim(0, 11), PaddingLeft = dim(0, 10), Parent = items.button_holder })
+
+	items.title = library:create("TextLabel", {
+		FontFace = fonts.font,
+		Text = string.format('<u>%s</u><font color="rgb(255, 255, 255)">%s</font>', cfg.name, cfg.suffix),
+		Parent = items.side_frame,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 64),
+		TextColor3 = themes.preset.accent,
+		BorderSizePixel = 0,
+		RichText = true,
+		TextSize = 28,
+	})
+	library:apply_theme(items.title, "accent", "TextColor3")
+
+	items.multi_holder = library:create("Frame", {
+		Parent = items.main,
+		BackgroundTransparency = 1,
+		Position = dim2(0, 196, 0, 0),
+		Size = dim2(1, -196, 0, 56),
+		BorderSizePixel = 0,
+	})
+	library:create("Frame", {
+		AnchorPoint = vec2(0, 1),
+		Parent = items.multi_holder,
+		Position = dim2(0, 0, 1, 0),
+		Size = dim2(1, 0, 0, 1),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(21, 21, 23),
+	})
+
+	items.info = library:create("Frame", {
+		AnchorPoint = vec2(0, 1),
+		Parent = items.main,
+		Position = dim2(0, 0, 1, 0),
+		Size = dim2(1, 0, 0, 25),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(23, 23, 25),
+	})
+	library:create("UICorner", { Parent = items.info, CornerRadius = dim(0, 10) })
+	library:create("Frame", { Parent = items.info, Size = dim2(1, 0, 0, 6), BorderSizePixel = 0, BackgroundColor3 = rgb(23, 23, 25) })
+
+	library:create("TextLabel", {
+		FontFace = fonts.font,
+		Parent = items.info,
+		TextColor3 = rgb(72, 72, 73),
+		Text = cfg.game_name,
+		Size = dim2(1, -20, 1, 0),
+		Position = dim2(0, 10, 0, -1),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 14,
+	})
+
+	items.other_info = library:create("TextLabel", {
+		Parent = items.info,
+		RichText = true,
+		TextColor3 = themes.preset.accent,
+		Text = '<font color="rgb(72, 72, 73)">LIFETIME, </font>' .. cfg.name .. cfg.suffix,
+		Size = dim2(1, -20, 1, 0),
+		Position = dim2(0, 0, 0, -1),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		FontFace = fonts.font,
+		TextSize = 14,
+	})
+	library:apply_theme(items.other_info, "accent", "TextColor3")
+
+	library:draggify(items.main)
+	library:resizify(items.main)
+
+	function cfg.toggle_menu(bool)
+		if bool == nil then
+			bool = not library.items.Enabled
+		end
+		library.items.Enabled = bool
+		if not bool then
+			library:close_element()
+		end
+	end
+
+	return setmetatable(cfg, library)
+end
+
+function library:seperator(properties)
+	local cfg = { name = properties.name or properties.Name or "General", items = {} }
+	cfg.items.name = library:create("TextLabel", {
+		FontFace = fonts.font,
+		TextColor3 = rgb(72, 72, 73),
+		Text = cfg.name,
+		Parent = self.items.button_holder,
+		Size = dim2(1, 0, 0, 20),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 14,
+	})
+	library:create("UIPadding", { PaddingLeft = dim(0, 6), PaddingRight = dim(0, 6), Parent = cfg.items.name })
+	return setmetatable(cfg, library)
+end
+
+function library:column(properties)
+	local cfg = { items = {}, size = properties.size or 1 }
+	cfg.items.column = library:create("Frame", {
+		Parent = self.parent or self.items.tab_parent,
+		BackgroundTransparency = 1,
+		Size = dim2(0, 0, cfg.size, 0),
+		BorderSizePixel = 0,
+	})
+	library:create("UIListLayout", {
+		Parent = cfg.items.column,
+		HorizontalFlex = Enum.UIFlexAlignment.Fill,
+		Padding = dim(0, 10),
+		FillDirection = Enum.FillDirection.Vertical,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	})
+	return setmetatable(cfg, library)
+end
+
+function library:sub_tab(properties)
+	local cfg = { items = {}, size = properties.size or 1 }
+	cfg.items.tab_parent = library:create("Frame", {
+		Parent = self.items.tab,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, cfg.size, 0),
+		BorderSizePixel = 0,
+	})
+	library:create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalFlex = Enum.UIFlexAlignment.Fill,
+		VerticalFlex = Enum.UIFlexAlignment.Fill,
+		Parent = cfg.items.tab_parent,
+		Padding = dim(0, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	})
+	return setmetatable(cfg, library)
+end
+
+function library:tab(properties)
+	local cfg = {
+		name = properties.name or properties.Name or "Tab",
+		tabs = properties.tabs or properties.Tabs or { "Main" },
+		pages = {},
+		current_multi = nil,
+		items = {},
+	}
+
+	local items = cfg.items
+	items.tab_holder = library:create("Frame", {
+		Parent = library.cache,
+		Visible = false,
+		BackgroundTransparency = 1,
+		Position = dim2(0, 196, 0, 56),
+		Size = dim2(1, -196, 1, -81),
+		BorderSizePixel = 0,
+	})
+
+	items.button = library:create("TextButton", {
+		FontFace = fonts.font,
+		Text = "",
+		Parent = self.items.button_holder,
+		AutoButtonColor = false,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 34),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(24, 24, 28),
+	})
+	library:create("UICorner", { Parent = items.button, CornerRadius = dim(0, 7) })
+
+	items.name = library:create("TextLabel", {
+		FontFace = fonts.font,
+		TextColor3 = rgb(72, 72, 73),
+		Text = cfg.name,
+		Parent = items.button,
+		Size = dim2(1, -16, 1, 0),
+		Position = dim2(0, 12, 0, 0),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 15,
+	})
+
+	items.multi_section_button_holder = library:create("Frame", {
+		Parent = library.cache,
+		BackgroundTransparency = 1,
+		Visible = false,
+		Size = dim2(1, 0, 1, 0),
+		BorderSizePixel = 0,
+	})
+	library:create("UIListLayout", {
+		Parent = items.multi_section_button_holder,
+		Padding = dim(0, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+	})
+	library:create("UIPadding", { PaddingTop = dim(0, 8), PaddingBottom = dim(0, 8), PaddingLeft = dim(0, 10), PaddingRight = dim(0, 10), Parent = items.multi_section_button_holder })
+
+	for _, section_name in ipairs(cfg.tabs) do
+		local data = { items = {} }
+		local m_items = data.items
+
+		m_items.button = library:create("TextButton", {
+			FontFace = fonts.font,
+			Text = "",
+			Parent = items.multi_section_button_holder,
+			AutoButtonColor = false,
+			Size = dim2(0, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			BackgroundColor3 = rgb(25, 25, 29),
+		})
+		library:create("UICorner", { Parent = m_items.button, CornerRadius = dim(0, 7) })
+		library:create("UIPadding", { PaddingLeft = dim(0, 10), PaddingRight = dim(0, 10), Parent = m_items.button })
+
+		m_items.name = library:create("TextLabel", {
+			FontFace = fonts.font,
+			TextColor3 = rgb(62, 62, 63),
+			Text = section_name,
+			Parent = m_items.button,
+			Size = dim2(0, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundTransparency = 1,
+			TextSize = 15,
+		})
+
+		m_items.accent = library:create("Frame", {
+			AnchorPoint = vec2(0, 1),
+			Parent = m_items.button,
+			BackgroundTransparency = 1,
+			Position = dim2(0, 0, 1, 0),
+			Size = dim2(1, 0, 0, 3),
+			BorderSizePixel = 0,
+			BackgroundColor3 = themes.preset.accent,
+		})
+		library:apply_theme(m_items.accent, "accent", "BackgroundColor3")
+		library:create("UICorner", { Parent = m_items.accent, CornerRadius = dim(0, 999) })
+
+		m_items.tab = library:create("Frame", {
+			Parent = library.cache,
+			BackgroundTransparency = 1,
+			Size = dim2(1, -16, 1, -16),
+			Position = dim2(0, 8, 0, 8),
+			BorderSizePixel = 0,
+			Visible = false,
+		})
+
+		data.text = m_items.name
+		data.accent = m_items.accent
+		data.button = m_items.button
+		data.page = m_items.tab
+		data.parent = setmetatable(data, library):sub_tab({}).items.tab_parent
+
+		function data.open_page()
+			local prev = cfg.current_multi
+			if prev then
+				prev.text.TextColor3 = rgb(62, 62, 63)
+				prev.accent.BackgroundTransparency = 1
+				prev.button.BackgroundTransparency = 1
+				prev.page.Visible = false
+				prev.page.Parent = library.cache
+			end
+
+			data.text.TextColor3 = rgb(255, 255, 255)
+			data.accent.BackgroundTransparency = 0
+			data.button.BackgroundTransparency = 0
+			data.page.Visible = true
+			data.page.Parent = items.tab_holder
+			cfg.current_multi = data
+			library:close_element()
+		end
+
+		m_items.button.MouseButton1Down:Connect(data.open_page)
+		insert(cfg.pages, setmetatable(data, library))
+	end
+
+	if cfg.pages[1] then
+		cfg.pages[1].open_page()
+	end
+
+	function cfg.open_tab()
+		local prev_tab = self.selected_tab
+		if prev_tab then
+			prev_tab.button.BackgroundTransparency = 1
+			prev_tab.name.TextColor3 = rgb(72, 72, 73)
+			prev_tab.holder.Visible = false
+			prev_tab.holder.Parent = library.cache
+			prev_tab.multi.Visible = false
+			prev_tab.multi.Parent = library.cache
+		end
+
+		items.button.BackgroundTransparency = 0
+		items.name.TextColor3 = rgb(255, 255, 255)
+		items.holder = items.tab_holder
+		items.multi = items.multi_section_button_holder
+		items.tab_holder.Visible = true
+		items.tab_holder.Parent = self.items.main
+		items.multi_section_button_holder.Visible = true
+		items.multi_section_button_holder.Parent = self.items.multi_holder
+
+		self.selected_tab = items
+		library:close_element()
+	end
+
+	items.button.MouseButton1Down:Connect(cfg.open_tab)
+	if not self.selected_tab then
+		cfg.open_tab()
+	end
+
+	return unpack(cfg.pages)
+end
+
+function library:section(properties)
+	local cfg = {
+		name = properties.name or properties.Name or "Section",
+		size = properties.size or properties.Size or 1,
+		items = {},
+	}
+
+	local items = cfg.items
+	items.outline = library:create("Frame", {
+		Parent = self.items.column,
+		Size = dim2(1, 0, cfg.size, 0),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(25, 25, 29),
+	})
+	library:create("UICorner", { Parent = items.outline, CornerRadius = dim(0, 7) })
+
+	items.inline = library:create("Frame", {
+		Parent = items.outline,
+		Position = dim2(0, 1, 0, 1),
+		Size = dim2(1, -2, 1, -2),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(20, 20, 22),
+	})
+	library:create("UICorner", { Parent = items.inline, CornerRadius = dim(0, 7) })
+
+	items.header = library:create("Frame", {
+		Parent = items.inline,
+		Size = dim2(1, 0, 0, 32),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(18, 18, 20),
+	})
+	library:create("UICorner", { Parent = items.header, CornerRadius = dim(0, 7) })
+
+	items.section_title = library:create("TextLabel", {
+		FontFace = fonts.font,
+		TextColor3 = rgb(245, 245, 245),
+		Text = cfg.name,
+		Parent = items.header,
+		Position = dim2(0, 10, 0, 0),
+		Size = dim2(1, -20, 1, 0),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 15,
+	})
+
+	items.scrolling = library:create("ScrollingFrame", {
+		ScrollBarImageColor3 = rgb(50, 50, 54),
+		Active = true,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 2,
+		Parent = items.inline,
+		Position = dim2(0, 0, 0, 34),
+		Size = dim2(1, 0, 1, -36),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		CanvasSize = dim2(0, 0, 0, 0),
+	})
+
+	items.elements = library:create("Frame", {
+		Parent = items.scrolling,
+		BackgroundTransparency = 1,
+		Position = dim2(0, 10, 0, 8),
+		Size = dim2(1, -20, 0, 0),
+		BorderSizePixel = 0,
+		AutomaticSize = Enum.AutomaticSize.Y,
+	})
+	library:create("UIListLayout", { Parent = items.elements, Padding = dim(0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
+	library:create("UIPadding", { PaddingBottom = dim(0, 14), Parent = items.elements })
+
+	return setmetatable(cfg, library)
+end
+
+function library:toggle(options)
+	local cfg = {
+		name = options.name or "Toggle",
+		flag = options.flag or library:next_flag(),
+		default = options.default or false,
+		callback = options.callback or function() end,
+		enabled = false,
+		items = {},
+	}
+	flags[cfg.flag] = cfg.default
+
+	local row = library:create("Frame", {
+		Parent = self.items.elements,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 22),
+		BorderSizePixel = 0,
+	})
+
+	library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(240, 240, 242),
+		Text = cfg.name,
+		Parent = row,
+		Size = dim2(1, -48, 1, 0),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 15,
+	})
+
+	local btn = library:create("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		AnchorPoint = vec2(1, 0.5),
+		Position = dim2(1, 0, 0.5, 0),
+		Size = dim2(0, 36, 0, 18),
+		BorderSizePixel = 0,
+		Parent = row,
+		BackgroundColor3 = rgb(58, 58, 62),
+	})
+	library:create("UICorner", { Parent = btn, CornerRadius = dim(0, 999) })
+
+	local knob = library:create("Frame", {
+		Parent = btn,
+		Position = dim2(0, 2, 0.5, -6),
+		Size = dim2(0, 12, 0, 12),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(160, 160, 165),
+	})
+	library:create("UICorner", { Parent = knob, CornerRadius = dim(0, 999) })
+
+	function cfg.set(bool)
+		cfg.enabled = not not bool
+		flags[cfg.flag] = cfg.enabled
+		btn.BackgroundColor3 = cfg.enabled and themes.preset.accent or rgb(58, 58, 62)
+		knob.Position = cfg.enabled and dim2(1, -14, 0.5, -6) or dim2(0, 2, 0.5, -6)
+		knob.BackgroundColor3 = cfg.enabled and rgb(255, 255, 255) or rgb(160, 160, 165)
+		cfg.callback(cfg.enabled)
+	end
+
+	btn.MouseButton1Click:Connect(function() cfg.set(not cfg.enabled) end)
+	cfg.set(cfg.default)
+	config_flags[cfg.flag] = cfg.set
+	return setmetatable(cfg, library)
+end
+
+function library:slider(options)
+	local cfg = {
+		name = options.name or "Slider",
+		suffix = options.suffix or "",
+		flag = options.flag or library:next_flag(),
+		min = options.min or 0,
+		max = options.max or 100,
+		intervals = options.interval or options.decimal or 1,
+		default = options.default or 0,
+		value = options.default or 0,
+		callback = options.callback or function() end,
+		dragging = false,
+	}
+	flags[cfg.flag] = cfg.default
+
+	local wrap = library:create("Frame", {
+		Parent = self.items.elements,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 34),
+		BorderSizePixel = 0,
+	})
+
+	library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(240, 240, 242),
+		Text = cfg.name,
+		Parent = wrap,
+		Position = dim2(0, 0, 0, 0),
+		Size = dim2(0.65, 0, 0, 18),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 14,
+	})
+
+	local val_lbl = library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(140, 140, 145),
+		Text = "",
+		Parent = wrap,
+		Position = dim2(0.65, 0, 0, 0),
+		Size = dim2(0.35, 0, 0, 18),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextSize = 14,
+	})
+
+	local track = library:create("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		Parent = wrap,
+		Position = dim2(0, 0, 0, 23),
+		Size = dim2(1, 0, 0, 5),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(34, 34, 38),
+	})
+	library:create("UICorner", { Parent = track, CornerRadius = dim(0, 999) })
+
+	local fill = library:create("Frame", {
+		Parent = track,
+		Size = dim2(0, 0, 1, 0),
+		BorderSizePixel = 0,
+		BackgroundColor3 = themes.preset.accent,
+	})
+	library:apply_theme(fill, "accent", "BackgroundColor3")
+	library:create("UICorner", { Parent = fill, CornerRadius = dim(0, 999) })
+
+	function cfg.set(v)
+		cfg.value = clamp(library:round(v, cfg.intervals), cfg.min, cfg.max)
+		local span = math.max(1e-6, cfg.max - cfg.min)
+		fill.Size = dim2(clamp((cfg.value - cfg.min) / span, 0, 1), 0, 1, 0)
+		val_lbl.Text = tostring(cfg.value) .. cfg.suffix
+		flags[cfg.flag] = cfg.value
+		cfg.callback(cfg.value)
+	end
+
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			cfg.dragging = true
+			local pct = clamp((input.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
+			cfg.set(cfg.min + (cfg.max - cfg.min) * pct)
+		end
+	end)
+	library:connection(uis.InputChanged, function(input)
+		if cfg.dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+			local pct = clamp((input.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
+			cfg.set(cfg.min + (cfg.max - cfg.min) * pct)
+		end
+	end)
+	library:connection(uis.InputEnded, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			cfg.dragging = false
+		end
+	end)
+
+	cfg.set(cfg.default)
+	config_flags[cfg.flag] = cfg.set
+	return setmetatable(cfg, library)
+end
+
+function library:dropdown(options)
+	local cfg = {
+		name = options.name or "Dropdown",
+		options = options.items or options.options or {},
+		default = options.default,
+		flag = options.flag or library:next_flag(),
+		callback = options.callback or function() end,
+		open = false,
+		index = 1,
+	}
+
+	if cfg.default then
+		local found = find(cfg.options, cfg.default)
+		if found then cfg.index = found end
+	end
+	cfg.default = cfg.options[cfg.index] or ""
+	flags[cfg.flag] = cfg.default
+
+	local row = library:create("Frame", {
+		Parent = self.items.elements,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 24),
+		BorderSizePixel = 0,
+	})
+
+	library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(240, 240, 242),
+		Text = cfg.name,
+		Parent = row,
+		Size = dim2(0.45, 0, 1, 0),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 14,
+	})
+
+	local dd_btn = library:create("TextButton", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(225, 225, 230),
+		AutoButtonColor = false,
+		Parent = row,
+		Position = dim2(0.45, 0, 0, 1),
+		Size = dim2(0.55, 0, 0, 22),
+		BorderSizePixel = 0,
+		Text = cfg.default,
+		TextSize = 13,
+		BackgroundColor3 = rgb(32, 32, 36),
+	})
+	library:create("UICorner", { Parent = dd_btn, CornerRadius = dim(0, 4) })
+
+	local list_h = math.min(#cfg.options * 22 + 6, 180)
+	local popup = library:create("ScrollingFrame", {
+		Parent = library.other,
+		Visible = false,
+		Size = dim2(0, 170, 0, list_h),
+		CanvasSize = dim2(0, 0, 0, #cfg.options * 22 + 4),
+		ScrollBarThickness = 2,
+		ScrollBarImageColor3 = themes.preset.accent,
+		BackgroundColor3 = rgb(22, 22, 25),
+		BorderSizePixel = 0,
+		ZIndex = 120,
+	})
+	library:create("UICorner", { Parent = popup, CornerRadius = dim(0, 5) })
+	library:create("UIStroke", { Parent = popup, Color = rgb(40, 40, 46) })
+	library:create("UIListLayout", { Parent = popup, Padding = dim(0, 2), SortOrder = Enum.SortOrder.LayoutOrder })
+	library:create("UIPadding", { Parent = popup, PaddingTop = dim(0, 2), PaddingBottom = dim(0, 2), PaddingLeft = dim(0, 3), PaddingRight = dim(0, 3) })
+
+	local function set_popup_visible(state)
+		cfg.open = state
+		popup.Visible = state
+		if state then
+			local abs_p = dd_btn.AbsolutePosition
+			local abs_s = dd_btn.AbsoluteSize
+			local vp_y = cam and cam.ViewportSize.Y or 720
+			local w = math.max(120, abs_s.X)
+			local y_pos = abs_p.Y + abs_s.Y + 4
+			if y_pos + list_h > vp_y - 10 then
+				y_pos = math.max(10, abs_p.Y - list_h - 4)
+			end
+			popup.Size = dim2(0, w, 0, list_h)
+			popup.Position = dim2(0, abs_p.X, 0, y_pos)
+		end
+	end
+	cfg.set_visible = set_popup_visible
+
+	local option_buttons = {}
+	for i, opt_name in ipairs(cfg.options) do
+		local b = library:create("TextButton", {
+			FontFace = fonts.small,
+			TextColor3 = rgb(215, 215, 220),
+			AutoButtonColor = false,
+			Parent = popup,
+			Size = dim2(1, 0, 0, 20),
+			BorderSizePixel = 0,
+			Text = tostring(opt_name),
+			TextSize = 13,
+			BackgroundColor3 = rgb(30, 30, 34),
+			ZIndex = 121,
+		})
+		library:create("UICorner", { Parent = b, CornerRadius = dim(0, 4) })
+		option_buttons[i] = b
+
+		b.MouseButton1Click:Connect(function()
+			cfg.set(opt_name)
+			set_popup_visible(false)
+			if library.current_open == cfg then
+				library.current_open = nil
+			end
+		end)
+	end
+
+	local function refresh_highlights(chosen)
+		for i, opt_name in ipairs(cfg.options) do
+			local b = option_buttons[i]
+			if b then
+				local active = (opt_name == chosen)
+				b.BackgroundColor3 = active and themes.preset.accent or rgb(30, 30, 34)
+				b.TextColor3 = active and rgb(15, 15, 18) or rgb(215, 215, 220)
+			end
+		end
+	end
+
+	function cfg.set(val)
+		local idx = find(cfg.options, val)
+		if idx then
+			cfg.index = idx
+		elseif type(val) == "number" and cfg.options[val] then
+			cfg.index = val
+		end
+		local chosen = cfg.options[cfg.index] or ""
+		dd_btn.Text = chosen
+		flags[cfg.flag] = chosen
+		refresh_highlights(chosen)
+		cfg.callback(chosen)
+	end
+
+	dd_btn.MouseButton1Click:Connect(function()
+		if cfg.open then
+			set_popup_visible(false)
+			library.current_open = nil
+		else
+			library:close_element(cfg)
+			set_popup_visible(true)
+		end
+	end)
+
+	cfg.set(cfg.default)
+	config_flags[cfg.flag] = cfg.set
+	return setmetatable(cfg, library)
+end
+
+function library:colorpicker(options)
+	local init_col = options.color or options.default or rgb(255, 255, 255)
+	local h0, s0, v0 = init_col:ToHSV()
+
+	local cfg = {
+		name = options.name or "Color",
+		color = init_col,
+		alpha = options.alpha or options.transparency or 0,
+		hue = h0,
+		sat = s0,
+		val = v0,
+		flag = options.flag or library:next_flag(),
+		callback = options.callback or function() end,
+		open = false,
+		items = {},
+	}
+	flags[cfg.flag] = { Color = cfg.color, Transparency = cfg.alpha }
+
+	local items = cfg.items
+	items.colorpicker_holder = library:create("Frame", {
+		Parent = self.items.elements,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 22),
+		BorderSizePixel = 0,
+	})
+
+	library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(240, 240, 242),
+		Text = cfg.name,
+		Parent = items.colorpicker_holder,
+		Size = dim2(1, -34, 1, 0),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 14,
+	})
+
+	items.colorpicker = library:create("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		AnchorPoint = vec2(1, 0.5),
+		Parent = items.colorpicker_holder,
+		Position = dim2(1, 0, 0.5, 0),
+		Size = dim2(0, 24, 0, 16),
+		BorderSizePixel = 0,
+		BackgroundColor3 = cfg.color,
+	})
+	library:create("UICorner", { Parent = items.colorpicker, CornerRadius = dim(0, 4) })
+	library:create("UIStroke", { Parent = items.colorpicker, Color = rgb(55, 55, 62) })
+
+	items.colorpicker_menu = library:create("Frame", {
+		Parent = library.other,
+		Visible = false,
+		Size = dim2(0, 212, 0, 164),
+		BackgroundColor3 = rgb(20, 20, 23),
+		BorderSizePixel = 0,
+		ZIndex = 130,
+	})
+	library:create("UICorner", { Parent = items.colorpicker_menu, CornerRadius = dim(0, 6) })
+	library:create("UIStroke", { Parent = items.colorpicker_menu, Color = rgb(42, 42, 48) })
+
+	items.hue_sat = library:create("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		Parent = items.colorpicker_menu,
+		Position = dim2(0, 10, 0, 10),
+		Size = dim2(0, 152, 0, 106),
+		BorderSizePixel = 0,
+		BackgroundColor3 = hsv(cfg.hue, 1, 1),
+		ZIndex = 131,
+	})
+	library:create("UICorner", { Parent = items.hue_sat, CornerRadius = dim(0, 4) })
+
+	local sat_overlay = library:create("Frame", {
+		Parent = items.hue_sat,
+		Size = dim2(1, 0, 1, 0),
+		BackgroundColor3 = rgb(255, 255, 255),
+		BorderSizePixel = 0,
+		ZIndex = 132,
+	})
+	library:create("UICorner", { Parent = sat_overlay, CornerRadius = dim(0, 4) })
+	library:create("UIGradient", {
+		Parent = sat_overlay,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	})
+
+	local val_overlay = library:create("Frame", {
+		Parent = items.hue_sat,
+		Size = dim2(1, 0, 1, 0),
+		BackgroundColor3 = rgb(0, 0, 0),
+		BorderSizePixel = 0,
+		ZIndex = 133,
+	})
+	library:create("UICorner", { Parent = val_overlay, CornerRadius = dim(0, 4) })
+	library:create("UIGradient", {
+		Parent = val_overlay,
+		Rotation = 90,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+	})
+
+	items.sat_val_picker = library:create("Frame", {
+		Parent = items.hue_sat,
+		Size = dim2(0, 9, 0, 9),
+		AnchorPoint = vec2(0.5, 0.5),
+		Position = dim2(cfg.sat, 0, 1 - cfg.val, 0),
+		BackgroundColor3 = rgb(255, 255, 255),
+		BorderSizePixel = 0,
+		ZIndex = 134,
+	})
+	library:create("UICorner", { Parent = items.sat_val_picker, CornerRadius = dim(0, 999) })
+	library:create("UIStroke", { Parent = items.sat_val_picker, Color = rgb(0, 0, 0), Thickness = 1.5 })
+
+	items.hue_picker = library:create("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		Parent = items.colorpicker_menu,
+		Position = dim2(0, 172, 0, 10),
+		Size = dim2(0, 30, 0, 106),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(255, 255, 255),
+		ZIndex = 131,
+	})
+	library:create("UICorner", { Parent = items.hue_picker, CornerRadius = dim(0, 4) })
+	library:create("UIGradient", {
+		Parent = items.hue_picker,
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, rgb(255, 0, 0)),
+			ColorSequenceKeypoint.new(0.17, rgb(255, 255, 0)),
+			ColorSequenceKeypoint.new(0.33, rgb(0, 255, 0)),
+			ColorSequenceKeypoint.new(0.5, rgb(0, 255, 255)),
+			ColorSequenceKeypoint.new(0.67, rgb(0, 0, 255)),
+			ColorSequenceKeypoint.new(0.83, rgb(255, 0, 255)),
+			ColorSequenceKeypoint.new(1, rgb(255, 0, 0)),
+		}),
+	})
+
+	items.transparency_picker = library:create("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		Parent = items.colorpicker_menu,
+		Position = dim2(0, 10, 0, 124),
+		Size = dim2(0, 192, 0, 14),
+		BorderSizePixel = 0,
+		BackgroundColor3 = rgb(45, 45, 52),
+		ZIndex = 131,
+	})
+	library:create("UICorner", { Parent = items.transparency_picker, CornerRadius = dim(0, 4) })
+
+	local alpha_bar = library:create("Frame", {
+		Parent = items.transparency_picker,
+		Size = dim2(clamp(1 - cfg.alpha, 0, 1), 0, 1, 0),
+		BorderSizePixel = 0,
+		BackgroundColor3 = cfg.color,
+		ZIndex = 132,
+	})
+	library:create("UICorner", { Parent = alpha_bar, CornerRadius = dim(0, 4) })
+
+	local info_lbl = library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(180, 180, 190),
+		BackgroundTransparency = 1,
+		Position = dim2(0, 10, 0, 142),
+		Size = dim2(1, -20, 0, 16),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 12,
+		ZIndex = 132,
+	})
+
+	local function refresh_ui()
+		items.hue_sat.BackgroundColor3 = hsv(cfg.hue, 1, 1)
+		items.sat_val_picker.Position = dim2(cfg.sat, 0, 1 - cfg.val, 0)
+		alpha_bar.BackgroundColor3 = cfg.color
+		alpha_bar.Size = dim2(clamp(1 - cfg.alpha, 0, 1), 0, 1, 0)
+		items.colorpicker.BackgroundColor3 = cfg.color
+		info_lbl.Text = string.format("#%s  •  %d%%", string.upper(cfg.color:ToHex()), floor((1 - cfg.alpha) * 100 + 0.5))
+	end
+
+	local function apply_color(h, s, v, a)
+		cfg.hue = clamp(h, 0, 1)
+		cfg.sat = clamp(s, 0, 1)
+		cfg.val = clamp(v, 0, 1)
+		if type(a) == "number" then
+			cfg.alpha = clamp(a, 0, 1)
+		end
+		cfg.color = hsv(cfg.hue, cfg.sat, cfg.val)
+		flags[cfg.flag] = { Color = cfg.color, Transparency = cfg.alpha }
+		refresh_ui()
+		cfg.callback(cfg.color, cfg.alpha)
+	end
+
+	function cfg.set(new_color, new_alpha)
+		if typeof(new_color) == "Color3" then
+			local nh, ns, nv = new_color:ToHSV()
+			cfg.hue, cfg.sat, cfg.val = nh, ns, nv
+			cfg.color = new_color
+		end
+		if type(new_alpha) == "number" then
+			cfg.alpha = clamp(new_alpha, 0, 1)
+		end
+		flags[cfg.flag] = { Color = cfg.color, Transparency = cfg.alpha }
+		refresh_ui()
+		cfg.callback(cfg.color, cfg.alpha)
+	end
+
+	local function set_visible(state)
+		cfg.open = state
+		items.colorpicker_menu.Visible = state
+		if state then
+			local abs_p = items.colorpicker.AbsolutePosition
+			local vp_x = cam and cam.ViewportSize.X or 1280
+			local vp_y = cam and cam.ViewportSize.Y or 720
+			local x_pos = clamp(abs_p.X - 188, 10, math.max(10, vp_x - 222))
+			local y_pos = abs_p.Y + 22
+			if y_pos + 164 > vp_y - 10 then
+				y_pos = math.max(10, abs_p.Y - 170)
+			end
+			items.colorpicker_menu.Position = dim2(0, x_pos, 0, y_pos)
+			refresh_ui()
+		end
+	end
+	cfg.set_visible = set_visible
+
+	local active_drag = nil
+	local function update_from_pos(pos)
+		if active_drag == "sv" then
+			local sx = clamp((pos.X - items.hue_sat.AbsolutePosition.X) / math.max(1, items.hue_sat.AbsoluteSize.X), 0, 1)
+			local vy = 1 - clamp((pos.Y - items.hue_sat.AbsolutePosition.Y) / math.max(1, items.hue_sat.AbsoluteSize.Y), 0, 1)
+			apply_color(cfg.hue, sx, vy, cfg.alpha)
+		elseif active_drag == "hue" then
+			local hy = clamp((pos.Y - items.hue_picker.AbsolutePosition.Y) / math.max(1, items.hue_picker.AbsoluteSize.Y), 0, 1)
+			apply_color(hy, cfg.sat, cfg.val, cfg.alpha)
+		elseif active_drag == "alpha" then
+			local ax = clamp((pos.X - items.transparency_picker.AbsolutePosition.X) / math.max(1, items.transparency_picker.AbsoluteSize.X), 0, 1)
+			apply_color(cfg.hue, cfg.sat, cfg.val, 1 - ax)
+		end
+	end
+
+	items.hue_sat.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			active_drag = "sv"
+			update_from_pos(input.Position)
+		end
+	end)
+
+	items.hue_picker.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			active_drag = "hue"
+			update_from_pos(input.Position)
+		end
+	end)
+
+	items.transparency_picker.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			active_drag = "alpha"
+			update_from_pos(input.Position)
+		end
+	end)
+
+	library:connection(uis.InputChanged, function(input)
+		if active_drag and input.UserInputType == Enum.UserInputType.MouseMovement then
+			update_from_pos(input.Position)
+		end
+	end)
+
+	library:connection(uis.InputEnded, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			active_drag = nil
+		end
+	end)
+
+	items.colorpicker.MouseButton1Click:Connect(function()
+		if cfg.open then
+			set_visible(false)
+			library.current_open = nil
+		else
+			library:close_element(cfg)
+			set_visible(true)
+		end
+	end)
+
+	refresh_ui()
+	config_flags[cfg.flag] = cfg.set
+	return setmetatable(cfg, library)
+end
+
+function library:keybind(options)
+	local cfg = {
+		name = options.name or "Keybind",
+		key = options.key or Enum.UserInputType.MouseButton2,
+		mode = options.mode or "Hold",
+		active = options.default or false,
+		flag = options.flag or library:next_flag(),
+		callback = options.callback or function() end,
+		listening = false,
+	}
+	flags[cfg.flag] = { key = cfg.key, mode = cfg.mode, active = cfg.active }
+
+	local row = library:create("Frame", {
+		Parent = self.items.elements,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 22),
+		BorderSizePixel = 0,
+	})
+
+	library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(240, 240, 242),
+		Text = cfg.name,
+		Parent = row,
+		Size = dim2(0.6, 0, 1, 0),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 14,
+	})
+
+	local function fmt_key(k)
+		if typeof(k) == "EnumItem" then
+			return keys[k] or tostring(k):gsub("Enum%.KeyCode%.", ""):gsub("Enum%.UserInputType%.", "")
+		end
+		return tostring(k or "NONE")
+	end
+
+	local kb_btn = library:create("TextButton", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(180, 180, 190),
+		AutoButtonColor = false,
+		Parent = row,
+		Position = dim2(0.6, 0, 0, 1),
+		Size = dim2(0.4, 0, 0, 20),
+		BorderSizePixel = 0,
+		Text = fmt_key(cfg.key),
+		TextSize = 13,
+		BackgroundColor3 = rgb(32, 32, 36),
+	})
+	library:create("UICorner", { Parent = kb_btn, CornerRadius = dim(0, 4) })
+
+	function cfg.set(input_val)
+		if type(input_val) == "table" then
+			if input_val.key then
+				cfg.key = type(input_val.key) == "string" and library:convert_enum(input_val.key) or input_val.key
+			end
+			if input_val.mode then cfg.mode = input_val.mode end
+			if input_val.active ~= nil then cfg.active = input_val.active end
+		elseif typeof(input_val) == "EnumItem" then
+			cfg.key = input_val
+		elseif type(input_val) == "boolean" then
+			cfg.active = input_val
+		end
+		kb_btn.Text = fmt_key(cfg.key)
+		flags[cfg.flag] = { key = cfg.key, mode = cfg.mode, active = cfg.active }
+		cfg.callback(cfg.key)
+	end
+
+	kb_btn.MouseButton1Click:Connect(function()
+		cfg.listening = true
+		kb_btn.Text = "..."
+	end)
+
+	library:connection(uis.InputBegan, function(input, gp)
+		if gp then return end
+		if cfg.listening then
+			cfg.listening = false
+			local picked
+			if input.UserInputType == Enum.UserInputType.Keyboard then
+				picked = input.KeyCode
+			else
+				picked = input.UserInputType
+			end
+			cfg.set(picked)
+		end
+	end)
+
+	config_flags[cfg.flag] = cfg.set
+	return setmetatable(cfg, library)
+end
+
+function library:textbox(options)
+	local cfg = {
+		name = options.name or "Text",
+		default = options.default or "",
+		flag = options.flag or library:next_flag(),
+		callback = options.callback or function() end,
+	}
+	flags[cfg.flag] = cfg.default
+
+	local wrap = library:create("Frame", {
+		Parent = self.items.elements,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 44),
+		BorderSizePixel = 0,
+	})
+
+	library:create("TextLabel", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(240, 240, 242),
+		Text = cfg.name,
+		Parent = wrap,
+		Size = dim2(1, 0, 0, 16),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 14,
+	})
+
+	local box = library:create("TextBox", {
+		FontFace = fonts.small,
+		TextColor3 = rgb(230, 230, 235),
+		Text = cfg.default,
+		Parent = wrap,
+		Position = dim2(0, 0, 0, 20),
+		Size = dim2(1, 0, 0, 22),
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		TextSize = 13,
+		BackgroundColor3 = rgb(32, 32, 36),
+	})
+	library:create("UICorner", { Parent = box, CornerRadius = dim(0, 4) })
+
+	function cfg.set(txt)
+		flags[cfg.flag] = tostring(txt or "")
+		box.Text = flags[cfg.flag]
+		cfg.callback(flags[cfg.flag])
+	end
+
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		flags[cfg.flag] = box.Text
+		cfg.callback(box.Text)
+	end)
+
+	config_flags[cfg.flag] = cfg.set
+	return setmetatable(cfg, library)
+end
+
+function library:button(options)
+	local cfg = {
+		name = options.name or "Button",
+		callback = options.callback or function() end,
+	}
+
+	local wrap = library:create("Frame", {
+		Parent = self.items.elements,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 28),
+		BorderSizePixel = 0,
+	})
+
+	local btn = library:create("TextButton", {
+		FontFace = fonts.font,
+		TextColor3 = rgb(245, 245, 248),
+		AutoButtonColor = false,
+		Parent = wrap,
+		Size = dim2(1, 0, 1, 0),
+		BorderSizePixel = 0,
+		Text = cfg.name,
+		TextSize = 14,
+		BackgroundColor3 = rgb(32, 32, 36),
+	})
+	library:create("UICorner", { Parent = btn, CornerRadius = dim(0, 5) })
+	btn.MouseButton1Click:Connect(cfg.callback)
+	return setmetatable(cfg, library)
+end
+
+function library:list(properties)
+	local cfg = {
+		options = properties.options or {},
+		flag = properties.flag or library:next_flag(),
+		callback = properties.callback or function() end,
+		buttons = {},
+	}
+	flags[cfg.flag] = ""
+
+	local holder = library:create("Frame", {
+		Parent = self.items.elements,
+		BackgroundTransparency = 1,
+		Size = dim2(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BorderSizePixel = 0,
+	})
+	library:create("UIListLayout", { Parent = holder, Padding = dim(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+
+	function cfg.refresh_options(new_list)
+		for _, b in ipairs(cfg.buttons) do
+			if b and b.Parent then b:Destroy() end
+		end
+		table.clear(cfg.buttons)
+
+		for _, item_name in ipairs(new_list or {}) do
+			local b = library:create("TextButton", {
+				FontFace = fonts.small,
+				TextColor3 = rgb(210, 210, 215),
+				AutoButtonColor = false,
+				Parent = holder,
+				Size = dim2(1, 0, 0, 24),
+				BorderSizePixel = 0,
+				Text = tostring(item_name),
+				TextSize = 13,
+				BackgroundColor3 = rgb(30, 30, 34),
+			})
+			library:create("UICorner", { Parent = b, CornerRadius = dim(0, 4) })
+			b.MouseButton1Click:Connect(function()
+				flags[cfg.flag] = tostring(item_name)
+				cfg.callback(tostring(item_name))
+			end)
+			insert(cfg.buttons, b)
+		end
+	end
+
+	cfg.refresh_options(cfg.options)
+	return setmetatable(cfg, library)
+end
+
+-- ==========================================
+-- MONTAGEM DO MENU (MILENIUM)
+-- ==========================================
+local Window = library:window({
+	name = "Never",
+	suffix = "Stress",
+	gameInfo = "YanVibeCoder",
+	size = dim2(0, 760, 0, 560),
+})
+
+Window:seperator({ name = "Main" })
+local aim_main, aim_extra = Window:tab({ name = "Combat", tabs = { "Aimbot", "FOV & Extras" } })
+local vis_main, vis_colors = Window:tab({ name = "Visuals", tabs = { "ESP & Crosshair", "Colors" } })
+local move_main = Window:tab({ name = "Movement", tabs = { "Speed, Fly & Spin" } })
+
+Window:seperator({ name = "System" })
+local cfg_list_page, cfg_set_page = Window:tab({ name = "Configs", tabs = { "Profiles", "Menu & Unload" } })
+
+-- COMBAT -> AIMBOT
+do
+	local col1 = aim_main:column({ size = 1 })
+	local sec1 = col1:section({ name = "Aimbot Core", size = 1 })
+
+	sec1:toggle({
+		name = "Aimbot Toggle",
+		default = false,
+		flag = "AimbotEnabled",
+		callback = function(v)
+			config.aimbot = v
+			if not v then reset_aim_state() end
+		end,
+	})
+	sec1:dropdown({
+		name = "Aim Mode",
+		items = { "Hold", "Toggle" },
+		default = config.aimmode,
+		flag = "AimMode",
+		callback = function(v)
+			config.aimmode = v
+			reset_aim_state()
+		end,
+	})
+	sec1:dropdown({
+		name = "Aim Method",
+		items = { "CFrame", "Mouse", "Instant", "Camera" },
+		default = config.aimmethod,
+		flag = "AimMethod",
+		callback = function(v) config.aimmethod = v end,
+	})
+	sec1:dropdown({
+		name = "Target Logic",
+		items = { "TeamBase", "FFA", "Everyone" },
+		default = config.targetlogic,
+		flag = "AimTargetLogic",
+		callback = function(v) config.targetlogic = v end,
+	})
+	sec1:dropdown({
+		name = "BodyPart",
+		items = {
+			"Random", "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso",
+			"LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+			"LeftHand", "RightHand", "LeftUpperLeg", "RightUpperLeg",
+			"LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
+		},
+		default = config.part,
+		flag = "AimBodyPart",
+		callback = function(v) config.part = v end,
+	})
+	sec1:keybind({
+		name = "Aimbot Key",
+		key = config.aimkey,
+		mode = "Hold",
+		flag = "AimbotKey",
+		callback = function(k)
+			if typeof(k) == "EnumItem" then
+				config.aimkey = normalize_aim_key(k)
+				reset_aim_state()
+			end
+		end,
+	})
+	sec1:toggle({ name = "WallCheck", default = false, flag = "WallCheck", callback = function(v) config.wallcheck = v end })
+	sec1:toggle({ name = "Sticky Aim", default = false, flag = "StickyAim", callback = function(v) config.stickyaim = v end })
+
+	local col2 = aim_main:column({ size = 1 })
+	local sec2 = col2:section({ name = "Smoothing & Ballistics", size = 1 })
+
+	sec2:slider({ name = "CFrame Smoothness", min = 0.05, max = 0.9, interval = 0.01, default = config.smooth3d, flag = "Smooth3D", callback = function(v) config.smooth3d = v end })
+	sec2:slider({ name = "Mouse Smoothness", min = 0.05, max = 0.9, interval = 0.01, default = config.smooth2d, flag = "Smooth2D", callback = function(v) config.smooth2d = v end })
+	sec2:slider({ name = "Sticky Time", min = 0.1, max = 2, interval = 0.05, default = config.stickytime, flag = "StickyTime", callback = function(v) config.stickytime = v end })
+	sec2:slider({ name = "Aim Shake", min = 0, max = 50, interval = 1, default = config.aimshake, flag = "AimShake", callback = function(v) config.aimshake = v end })
+	sec2:slider({ name = "Max Distance", min = 50, max = 2000, interval = 10, default = config.maxdist, flag = "AimMaxDist", callback = function(v) config.maxdist = v end })
+	sec2:slider({ name = "Prediction", min = 0, max = 0.5, interval = 0.01, default = config.prediction, flag = "AimPrediction", callback = function(v) config.prediction = v end })
+	sec2:slider({ name = "Mouse Threshold", min = 10, max = 200, interval = 1, default = config.threshold2d, flag = "MouseThreshold", callback = function(v) config.threshold2d = v end })
+end
+
+-- COMBAT -> FOV & EXTRAS
+do
+	local col1 = aim_extra:column({ size = 1 })
+	local sec_fov = col1:section({ name = "FOV Circle", size = 1 })
+
+	sec_fov:toggle({ name = "FOV Toggle", default = false, flag = "FOVEnabled", callback = function(v) config.fov = v end })
+	sec_fov:slider({
+		name = "FOV Size",
+		min = 10,
+		max = 180,
+		interval = 1,
+		default = config.fovangle,
+		flag = "FOVSize",
+		callback = function(v)
+			config.fovangle = v
+			if cam then drawfov(cam.ViewportSize.X, cam.ViewportSize.Y) end
+		end,
+	})
+	sec_fov:slider({
+		name = "FOV Thickness",
+		min = 1,
+		max = 10,
+		interval = 1,
+		default = config.fovthick,
+		flag = "FOVThickness",
+		callback = function(v)
+			config.fovthick = v
+			fovcircle.Thickness = v
+		end,
+	})
+	sec_fov:slider({
+		name = "FOV Transparency",
+		min = 0,
+		max = 100,
+		interval = 1,
+		default = config.fovtrans * 100,
+		suffix = "%",
+		flag = "FOVTransparency",
+		callback = function(v)
+			config.fovtrans = v / 100
+			fovcircle.Transparency = config.fovtrans
+		end,
+	})
+	sec_fov:colorpicker({
+		name = "FOV Color",
+		color = config.fovcolor,
+		flag = "FOVColor",
+		callback = function(col)
+			config.fovcolor = col
+			fovcircle.Color = col
+		end,
+	})
+end
+
+-- VISUALS -> ESP & CROSSHAIR
+do
+	local col1 = vis_main:column({ size = 1 })
+	local sec_esp = col1:section({ name = "ESP Elements", size = 1 })
+
+	sec_esp:toggle({ name = "ESP Toggle", default = false, flag = "ESPEnabled", callback = function(v) esp_cfg.enabled = v end })
+	sec_esp:toggle({ name = "Team Check ESP", default = false, flag = "ESPTeamCheck", callback = function(v) esp_cfg.teamcheck = v end })
+	sec_esp:toggle({ name = "Color by Visibility", default = false, flag = "ESPUseVisColors", callback = function(v) esp_cfg.use_vis_colors = v end })
+	sec_esp:toggle({ name = "Skeleton ESP", default = false, flag = "ESPSkeleton", callback = function(v) esp_cfg.skeleton = v end })
+	sec_esp:toggle({ name = "Box ESP", default = false, flag = "ESPBox", callback = function(v) esp_cfg.boxes = v end })
+	sec_esp:toggle({ name = "Health Bar (2D)", default = false, flag = "ESPHealthBar", callback = function(v) esp_cfg.healthbar = v end })
+	sec_esp:toggle({ name = "Tracers", default = false, flag = "ESPTracers", callback = function(v) esp_cfg.tracers = v end })
+	sec_esp:toggle({ name = "Player Names", default = false, flag = "ESPNames", callback = function(v) esp_cfg.names = v end })
+	sec_esp:toggle({ name = "Distance (Beside Nick)", default = false, flag = "ESPDistance", callback = function(v) esp_cfg.distance = v end })
+	sec_esp:toggle({ name = "Health Text", default = false, flag = "ESPHealthText", callback = function(v) esp_cfg.healthtext = v end })
+	sec_esp:slider({ name = "Max Distance", min = 50, max = 3000, interval = 25, default = esp_cfg.maxdist, flag = "ESPMaxDist", callback = function(v) esp_cfg.maxdist = v end })
+	sec_esp:slider({ name = "Line Thickness", min = 1, max = 6, interval = 0.5, default = esp_cfg.thickness, flag = "ESPThickness", callback = function(v) esp_cfg.thickness = v end })
+
+	local col2 = vis_main:column({ size = 1 })
+	local sec_ch = col2:section({ name = "Crosshair", size = 1 })
+
+	sec_ch:toggle({ name = "Crosshair Toggle", default = false, flag = "CrosshairEnabled", callback = function(v) cross.on = v; ch_dirty = true end })
+	sec_ch:toggle({ name = "Crosshair Outline", default = false, flag = "CrosshairOutline", callback = function(v) cross.outline = v; ch_dirty = true end })
+	sec_ch:slider({ name = "Crosshair Size", min = 2, max = 40, interval = 1, default = cross.size, flag = "CrosshairSize", callback = function(v) cross.size = v; ch_dirty = true end })
+	sec_ch:slider({ name = "Crosshair Gap", min = 0, max = 30, interval = 1, default = cross.gap, flag = "CrosshairGap", callback = function(v) cross.gap = v; ch_dirty = true end })
+	sec_ch:slider({ name = "Dot Size", min = 0, max = 10, interval = 1, default = cross.dotsize, flag = "CrosshairDotSize", callback = function(v) cross.dotsize = v; ch_dirty = true end })
+	sec_ch:colorpicker({ name = "Crosshair Color", color = cross.color, flag = "CrosshairColor", callback = function(col) cross.color = col; ch_dirty = true end })
+end
+
+-- VISUALS -> COLORS
+do
+	local col1 = vis_colors:column({ size = 1 })
+	local sec_cols = col1:section({ name = "ESP Colors", size = 1 })
+	sec_cols:colorpicker({ name = "Visible Target", color = esp_cfg.vis_color, flag = "ESPVisColor", callback = function(c) esp_cfg.vis_color = c end })
+	sec_cols:colorpicker({ name = "Hidden Target", color = esp_cfg.hid_color, flag = "ESPHidColor", callback = function(c) esp_cfg.hid_color = c end })
+	sec_cols:colorpicker({ name = "Tracer Color", color = esp_cfg.tracer_color, flag = "ESPTracerColor", callback = function(c) esp_cfg.tracer_color = c end })
+	sec_cols:colorpicker({ name = "Name Color", color = esp_cfg.name_color, flag = "ESPNameColor", callback = function(c) esp_cfg.name_color = c end })
+end
+
+-- MOVEMENT
+do
+	local col1 = move_main:column({ size = 1 })
+	local sec_spd = col1:section({ name = "WalkSpeed & Fly", size = 1 })
+
+	sec_spd:toggle({
+		name = "WalkSpeed",
+		default = false,
+		flag = "WalkSpeedEnabled",
+		callback = function(v)
+			player.ws_on = v
+			applyws()
+		end,
+	})
+	sec_spd:slider({ name = "Speed Value", min = 16, max = 200, interval = 1, default = player.ws_value, flag = "WalkSpeedValue", callback = function(v) player.ws_value = v end })
+	sec_spd:dropdown({
+		name = "Speed Method",
+		items = player.ws_methods,
+		default = player.ws_method,
+		flag = "WalkSpeedMethod",
+		callback = function(v)
+			player.ws_method = v
+			if player.ws_on then startws() end
+		end,
+	})
+	sec_spd:toggle({
+		name = "Fly",
+		default = false,
+		flag = "FlyEnabled",
+		callback = function(v)
+			config.fly = v
+			if v then startfly() else stopfly() end
+		end,
+	})
+	sec_spd:slider({ name = "Fly Speed", min = 10, max = 300, interval = 1, default = config.flyspeed, flag = "FlySpeed", callback = function(v) config.flyspeed = v end })
+	sec_spd:dropdown({
+		name = "Fly Method",
+		items = { "CFrame", "BodyVelocity", "AlignPosition" },
+		default = config.flymethod,
+		flag = "FlyMethod",
+		callback = function(v)
+			config.flymethod = v
+			if config.fly then startfly() end
+		end,
+	})
+
+	local col2 = move_main:column({ size = 1 })
+	local sec_spin = col2:section({ name = "Spinbot", size = 1 })
+
+	sec_spin:toggle({ name = "Spinbot", default = false, flag = "SpinbotEnabled", callback = function(v) config.spin = v; update_spin_state() end })
+	sec_spin:slider({ name = "Spin Speed", min = 1, max = 100, interval = 1, default = config.spinspeed, flag = "SpinSpeed", callback = function(v) config.spinspeed = v end })
+	sec_spin:dropdown({
+		name = "Spin Method",
+		items = { "CFrame", "BodyAngularVelocity" },
+		default = config.spinmethod,
+		flag = "SpinMethod",
+		callback = function(v)
+			config.spinmethod = v
+			update_spin_state()
+		end,
+	})
+end
+
+-- CONFIGS & MENU CONTROLS
+do
+	local col1 = cfg_list_page:column({ size = 1 })
+	local sec_list = col1:section({ name = "Saved Configs", size = 1 })
+	config_holder = sec_list:list({
+		options = {},
+		flag = "config_name_list",
+		callback = function(selected_name)
+			flags.config_name_text = selected_name
+		end,
+	})
+	library:update_config_list()
+
+	local col2 = cfg_list_page:column({ size = 1 })
+	local sec_io = col2:section({ name = "Config Actions", size = 1 })
+	sec_io:textbox({ name = "Config Name", default = "Default", flag = "config_name_text" })
+	sec_io:button({
+		name = "Save Config",
+		callback = function()
+			local cname = (flags.config_name_text and flags.config_name_text ~= "") and flags.config_name_text or "Default"
+			safe_writefile(library.directory .. "/configs/" .. cname .. ".cfg", library:get_config())
+			library:update_config_list()
+			notifications:create_notification({ name = "Configs", info = "Saved: " .. cname })
+		end,
+	})
+	sec_io:button({
+		name = "Load Config",
+		callback = function()
+			local cname = (flags.config_name_text and flags.config_name_text ~= "") and flags.config_name_text or flags.config_name_list
+			if cname and cname ~= "" then
+				library:load_config(safe_readfile(library.directory .. "/configs/" .. cname .. ".cfg"))
+				notifications:create_notification({ name = "Configs", info = "Loaded: " .. cname })
+			end
+		end,
+	})
+	sec_io:button({
+		name = "Delete Config",
+		callback = function()
+			local cname = (flags.config_name_text and flags.config_name_text ~= "") and flags.config_name_text or flags.config_name_list
+			if cname and cname ~= "" then
+				safe_delfile(library.directory .. "/configs/" .. cname .. ".cfg")
+				library:update_config_list()
+				notifications:create_notification({ name = "Configs", info = "Deleted: " .. cname })
+			end
+		end,
+	})
+
+	local s_col1 = cfg_set_page:column({ size = 1 })
+	local s_sec = s_col1:section({ name = "Interface & Unload", size = 1 })
+	s_sec:colorpicker({
+		name = "Menu Accent",
+		color = themes.preset.accent,
+		flag = "MenuAccent",
+		callback = function(col)
+			library:update_theme("accent", col)
+		end,
+	})
+	s_sec:button({
+		name = "Toggle Menu (RightCtrl)",
+		callback = function()
+			Window.toggle_menu()
+		end,
+	})
+	s_sec:button({
+		name = "Unload Script",
+		callback = function()
+			if getgenv and getgenv().__NeverStressMileniumCleanup then
+				getgenv().__NeverStressMileniumCleanup()
+			end
+		end,
+	})
+end
+
+getgenv().__NeverStressMileniumCleanup = function()
+	config.aimbot = false
+	config.fly = false
+	config.spin = false
+	player.ws_on = false
+	esp_cfg.enabled = false
+	cross.on = false
+	reset_aim_state()
+	stopws()
+	stopfly()
+	update_spin_state()
+
+	for _, step_name in ipairs(bound_render_steps) do
+		pcall(function() run:UnbindFromRenderStep(step_name) end)
+	end
+	table.clear(bound_render_steps)
+
+	for plr in pairs(esp_containers) do
+		remove_esp(plr)
+	end
+	for _, d in ipairs(all_drawings) do
+		pcall(function() d:Remove() end)
+	end
+	table.clear(all_drawings)
+
+	for _, c in ipairs(all_connections) do
+		if c and c.Connected then c:Disconnect() end
+	end
+	table.clear(all_connections)
+
+	library:unload_menu()
+end
+
+track_conn(uis.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.RightControl then
+		Window.toggle_menu()
+	end
+end))
+
+-- ==========================================
+-- RENDER & CAMERA AIM LOOPS
+-- ==========================================
+local init_vp = cam and cam.ViewportSize or vec2(1280, 720)
 drawfov(init_vp.X, init_vp.Y)
 
 local target_tick = 0
 
-track_conn(RunService.RenderStepped:Connect(function(dt)
-	local current_cam = Workspace.CurrentCamera
+track_conn(run.RenderStepped:Connect(function(dt)
+	local current_cam = ws.CurrentCamera
 	if current_cam and current_cam ~= cam then
 		cam = current_cam
-		refresh_ray_filter()
 	end
 	if not cam then return end
 
@@ -1232,9 +3272,20 @@ track_conn(RunService.RenderStepped:Connect(function(dt)
 
 	drawcross(vp_x, vp_y)
 	update_esp_all(now, cam_pos, vp_x, vp_y)
+end))
 
-	if aiming and config.aimbot then
-		if (now - target_tick) >= 0.03 or not aim_target_part or not aim_target_char or not aim_target_part.Parent then
+track_render_step("NeverStressAimCameraStep", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	local current_cam = ws.CurrentCamera
+	if current_cam and current_cam ~= cam then
+		cam = current_cam
+	end
+	if not cam then return end
+
+	local now = os.clock()
+	local cam_pos = cam.CFrame.Position
+
+	if config.aimbot and aiming then
+		if (now - target_tick) >= 0.02 or not aim_target_part or not aim_target_char or not aim_target_part.Parent then
 			target_tick = now
 			aim_target_part, aim_target_char = gettarget(cam_pos, screen_center)
 			if aim_target_part and aim_target_char and config.stickyaim then
@@ -1245,13 +3296,12 @@ track_conn(RunService.RenderStepped:Connect(function(dt)
 		if aim_target_part and aim_target_char then
 			shoot(aim_target_part, aim_target_char, dt)
 		end
-	elseif config.stickyaim and aim_target_char then
+	elseif config.aimbot and config.stickyaim and aim_target_char then
 		if (now - targettime) < config.stickytime then
 			local hum = aim_target_char:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 then
-				local part = aim_target_part and aim_target_part.Parent and aim_target_part
-					or aim_target_char:FindFirstChild(config.part)
-					or aim_target_char:FindFirstChild("Head")
+				local part = (aim_target_part and aim_target_part.Parent and aim_target_part)
+					or resolve_char_part(aim_target_char, config.part)
 				if part and part:IsA("BasePart") then
 					shoot(part, aim_target_char, dt)
 				end
@@ -1267,649 +3317,10 @@ track_conn(RunService.RenderStepped:Connect(function(dt)
 		aim_target_part = nil
 		aim_target_char = nil
 	end
-end))
-
--- ==========================================
--- TABS E CONTROLES (NEVERSTRESS)
--- ==========================================
-local CombatTab = Menu:Tab({ Text = "Combat", Icon = "sword" })
-local VisualsTab = Menu:Tab({ Text = "Visuals", Icon = "eye" })
-local MovementTab = Menu:Tab({ Text = "Movement", Icon = "footprints" })
-local InterfaceTab = Menu:Tab({ Text = "Interface", Icon = "sliders-horizontal" })
-local ConfigTab = Menu:ConfigTab({
-	Text = "Config",
-	Icon = "save",
-	Folder = "NeverStress",
-	DefaultProfile = "Default",
-	LoadCallbacks = true,
-	AllowDelete = true,
-	AllowImportExport = true,
-})
-
-CombatTab:BoldLabel({ Text = "Aimbot", Description = "Primary aiming and target selection settings." })
-
-CombatTab:Toggle({
-	Text = "Aimbot Toggle",
-	Default = config.aimbot,
-	Flag = "AimbotEnabled",
-	Callback = function(value)
-		config.aimbot = value
-		if not value then reset_aim_state() end
-	end,
-})
-
-CombatTab:Dropdown({
-	Text = "Aim Mode",
-	Options = { "Hold", "Toggle" },
-	Default = config.aimmode,
-	Flag = "AimMode",
-	Callback = function(value)
-		config.aimmode = value
-		reset_aim_state()
-	end,
-})
-
-CombatTab:Dropdown({
-	Text = "Aim Method",
-	Options = { "CFrame", "Mouse", "Instant", "Camera" },
-	Default = config.aimmethod,
-	Flag = "AimMethod",
-	Callback = function(value)
-		config.aimmethod = value
-	end,
-})
-
-CombatTab:Dropdown({
-	Text = "Target Logic",
-	Options = { "TeamBase", "FFA", "Everyone" },
-	Default = config.targetlogic,
-	Flag = "AimTargetLogic",
-	Callback = function(value)
-		config.targetlogic = value
-	end,
-})
-
-CombatTab:Dropdown({
-	Text = "BodyPart",
-	Options = { "Random", "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot" },
-	Default = config.part,
-	Flag = "AimBodyPart",
-	Callback = function(value)
-		config.part = value
-	end,
-})
-
-CombatTab:Keybind({
-	Text = "Aimbot Key",
-	Mode = "Hold",
-	Default = Enum.UserInputType.MouseButton2,
-	Flag = "AimbotKey",
-	Callback = function(val)
-		if type(val) == "boolean" then
-			if config.aimmode == "Toggle" then
-				if val then
-					toggled = not toggled
-					aiming = toggled
-				end
-			else
-				aiming = val
-				if not val then toggled = false end
-			end
-		elseif val ~= nil then
-			config.aimkey = normalize_aim_key(val)
-			reset_aim_state()
-		end
-	end,
-})
-
-CombatTab:Divider()
-
-local combatCols = CombatTab:Columns({ Ratio = { 1, 1 }, Gap = 8, StackOnCompact = true })
-
-combatCols:Column(1):Toggle({
-	Text = "WallCheck",
-	Default = config.wallcheck,
-	Flag = "WallCheck",
-	Callback = function(value) config.wallcheck = value end,
-})
-
-combatCols:Column(2):Toggle({
-	Text = "Sticky Aim",
-	Default = config.stickyaim,
-	Flag = "StickyAim",
-	Callback = function(value) config.stickyaim = value end,
-})
-
-combatCols:Column(1):Slider({
-	Text = "CFrame Smoothness",
-	Min = 0.05,
-	Max = 0.9,
-	Step = 0.01,
-	Default = config.smooth3d,
-	Flag = "Smooth3D",
-	Callback = function(value) config.smooth3d = value end,
-})
-
-combatCols:Column(2):Slider({
-	Text = "Mouse Smoothness",
-	Min = 0.05,
-	Max = 0.9,
-	Step = 0.01,
-	Default = config.smooth2d,
-	Flag = "Smooth2D",
-	Callback = function(value) config.smooth2d = value end,
-})
-
-combatCols:Column(1):Slider({
-	Text = "Sticky Time",
-	Min = 0.1,
-	Max = 2,
-	Step = 0.05,
-	Default = config.stickytime,
-	Flag = "StickyTime",
-	Callback = function(value) config.stickytime = value end,
-})
-
-combatCols:Column(2):Slider({
-	Text = "Aim Shake",
-	Min = 0,
-	Max = 50,
-	Step = 1,
-	Default = config.aimshake,
-	Flag = "AimShake",
-	Callback = function(value) config.aimshake = value end,
-})
-
-combatCols:Column(1):Slider({
-	Text = "Max Distance",
-	Min = 50,
-	Max = 2000,
-	Step = 10,
-	Default = config.maxdist,
-	Flag = "AimMaxDist",
-	Callback = function(value) config.maxdist = value end,
-})
-
-combatCols:Column(2):Slider({
-	Text = "Prediction",
-	Min = 0,
-	Max = 0.5,
-	Step = 0.01,
-	Default = config.prediction,
-	Flag = "AimPrediction",
-	Callback = function(value) config.prediction = value end,
-})
-
-combatCols:Column(1):Slider({
-	Text = "Mouse Threshold",
-	Min = 10,
-	Max = 200,
-	Step = 1,
-	Default = config.threshold2d,
-	Flag = "MouseThreshold",
-	Callback = function(value) config.threshold2d = value end,
-})
-
-local fovSection = CombatTab:Collapsible("FOV Circle", { DefaultOpen = true })
-
-fovSection:Toggle({
-	Text = "FOV Toggle",
-	Default = config.fov,
-	Flag = "FOVEnabled",
-	Callback = function(value)
-		config.fov = value
-	end,
-})
-
-fovSection:Slider({
-	Text = "FOV Size",
-	Min = 10,
-	Max = 180,
-	Step = 1,
-	Default = config.fovangle,
-	Flag = "FOVSize",
-	Callback = function(value)
-		config.fovangle = value
-		if cam then drawfov(cam.ViewportSize.X, cam.ViewportSize.Y) end
-	end,
-})
-
-fovSection:Slider({
-	Text = "FOV Thickness",
-	Min = 1,
-	Max = 10,
-	Step = 1,
-	Default = config.fovthick,
-	Flag = "FOVThickness",
-	Callback = function(value)
-		config.fovthick = value
-		fovcircle.Thickness = value
-	end,
-})
-
-fovSection:Slider({
-	Text = "Transparency",
-	Min = 0,
-	Max = 100,
-	Step = 1,
-	Default = config.fovtrans * 100,
-	Suffix = "%",
-	Flag = "FOVTransparency",
-	Callback = function(value)
-		config.fovtrans = value / 100
-		fovcircle.Transparency = config.fovtrans
-	end,
-})
-
-fovSection:ColorPicker({
-	Text = "FOV Color",
-	Default = config.fovcolor,
-	Flag = "FOVColor",
-	Callback = function(color)
-		config.fovcolor = color
-		fovcircle.Color = color
-	end,
-})
-
--- VISUALS: ESP & CROSSHAIR
-VisualsTab:BoldLabel({ Text = "ESP Elements", Description = "Player visuals, skeleton and health bar." })
-
-VisualsTab:Toggle({
-	Text = "ESP Toggle",
-	Default = esp_cfg.enabled,
-	Flag = "ESPEnabled",
-	Callback = function(value) esp_cfg.enabled = value end,
-})
-
-VisualsTab:Toggle({
-	Text = "Team Check ESP",
-	Default = esp_cfg.teamcheck,
-	Flag = "ESPTeamCheck",
-	Callback = function(value) esp_cfg.teamcheck = value end,
-})
-
-VisualsTab:Toggle({
-	Text = "Color by Visibility",
-	Default = esp_cfg.use_vis_colors,
-	Flag = "ESPUseVisColors",
-	Callback = function(value) esp_cfg.use_vis_colors = value end,
-})
-
-local espCols = VisualsTab:Columns({ Ratio = { 1, 1 }, Gap = 8, StackOnCompact = true })
-
-espCols:Column(1):Toggle({
-	Text = "Skeleton ESP",
-	Default = esp_cfg.skeleton,
-	Flag = "ESPSkeleton",
-	Callback = function(value) esp_cfg.skeleton = value end,
-})
-
-espCols:Column(2):Toggle({
-	Text = "Box ESP",
-	Default = esp_cfg.boxes,
-	Flag = "ESPBox",
-	Callback = function(value) esp_cfg.boxes = value end,
-})
-
-espCols:Column(1):Toggle({
-	Text = "Health Bar (2D)",
-	Default = esp_cfg.healthbar,
-	Flag = "ESPHealthBar",
-	Callback = function(value) esp_cfg.healthbar = value end,
-})
-
-espCols:Column(2):Toggle({
-	Text = "Tracers",
-	Default = esp_cfg.tracers,
-	Flag = "ESPTracers",
-	Callback = function(value) esp_cfg.tracers = value end,
-})
-
-espCols:Column(1):Toggle({
-	Text = "Player Names",
-	Default = esp_cfg.names,
-	Flag = "ESPNames",
-	Callback = function(value) esp_cfg.names = value end,
-})
-
-espCols:Column(2):Toggle({
-	Text = "Health Text",
-	Default = esp_cfg.healthtext,
-	Flag = "ESPHealthText",
-	Callback = function(value) esp_cfg.healthtext = value end,
-})
-
-espCols:Column(1):Slider({
-	Text = "Max Distance",
-	Min = 50,
-	Max = 3000,
-	Step = 25,
-	Default = esp_cfg.maxdist,
-	Flag = "ESPMaxDist",
-	Callback = function(value) esp_cfg.maxdist = value end,
-})
-
-espCols:Column(2):Slider({
-	Text = "Line Thickness",
-	Min = 1,
-	Max = 6,
-	Step = 0.5,
-	Default = esp_cfg.thickness,
-	Flag = "ESPThickness",
-	Callback = function(value) esp_cfg.thickness = value end,
-})
-
-local espColorsSection = VisualsTab:Collapsible("ESP Colors", { DefaultOpen = false })
-
-espColorsSection:ColorPicker({
-	Text = "Visible Target",
-	Default = esp_cfg.vis_color,
-	Flag = "ESPVisColor",
-	Callback = function(color) esp_cfg.vis_color = color end,
-})
-
-espColorsSection:ColorPicker({
-	Text = "Hidden Target",
-	Default = esp_cfg.hid_color,
-	Flag = "ESPHidColor",
-	Callback = function(color) esp_cfg.hid_color = color end,
-})
-
-espColorsSection:ColorPicker({
-	Text = "Tracer Color",
-	Default = esp_cfg.tracer_color,
-	Flag = "ESPTracerColor",
-	Callback = function(color) esp_cfg.tracer_color = color end,
-})
-
-espColorsSection:ColorPicker({
-	Text = "Name Color",
-	Default = esp_cfg.name_color,
-	Flag = "ESPNameColor",
-	Callback = function(color) esp_cfg.name_color = color end,
-})
-
-local crossSection = VisualsTab:Collapsible("Crosshair", { DefaultOpen = true })
-
-crossSection:Toggle({
-	Text = "Crosshair Toggle",
-	Default = cross.on,
-	Flag = "CrosshairEnabled",
-	Callback = function(value)
-		cross.on = value
-		ch_dirty = true
-	end,
-})
-
-crossSection:Toggle({
-	Text = "Crosshair Outline",
-	Default = cross.outline,
-	Flag = "CrosshairOutline",
-	Callback = function(value)
-		cross.outline = value
-		ch_dirty = true
-	end,
-})
-
-crossSection:Slider({
-	Text = "Crosshair Size",
-	Min = 2,
-	Max = 40,
-	Step = 1,
-	Default = cross.size,
-	Flag = "CrosshairSize",
-	Callback = function(value)
-		cross.size = value
-		ch_dirty = true
-	end,
-})
-
-crossSection:Slider({
-	Text = "Crosshair Gap",
-	Min = 0,
-	Max = 30,
-	Step = 1,
-	Default = cross.gap,
-	Flag = "CrosshairGap",
-	Callback = function(value)
-		cross.gap = value
-		ch_dirty = true
-	end,
-})
-
-crossSection:Slider({
-	Text = "Dot Size",
-	Min = 0,
-	Max = 10,
-	Step = 1,
-	Default = cross.dotsize,
-	Flag = "CrosshairDotSize",
-	Callback = function(value)
-		cross.dotsize = value
-		ch_dirty = true
-	end,
-})
-
-crossSection:ColorPicker({
-	Text = "Crosshair Color",
-	Default = cross.color,
-	Flag = "CrosshairColor",
-	Callback = function(color)
-		cross.color = color
-		ch_dirty = true
-	end,
-})
-
--- MOVEMENT: WALKSPEED, FLY & SPINBOT
-MovementTab:BoldLabel({ Text = "Speed & Fly" })
-
-MovementTab:Toggle({
-	Text = "WalkSpeed",
-	Default = player.ws_on,
-	Flag = "WalkSpeedEnabled",
-	Callback = function(value)
-		player.ws_on = value
-		applyws()
-	end,
-})
-
-MovementTab:Slider({
-	Text = "Speed Value",
-	Min = 16,
-	Max = 200,
-	Step = 1,
-	Default = player.ws_value,
-	Flag = "WalkSpeedValue",
-	Callback = function(value)
-		player.ws_value = value
-	end,
-})
-
-MovementTab:Dropdown({
-	Text = "Speed Method",
-	Options = player.ws_methods,
-	Default = player.ws_method,
-	Flag = "WalkSpeedMethod",
-	Callback = function(value)
-		player.ws_method = value
-		if player.ws_on then startws() end
-	end,
-})
-
-MovementTab:Toggle({
-	Text = "Fly",
-	Default = config.fly,
-	Flag = "FlyEnabled",
-	Callback = function(value)
-		config.fly = value
-		if value then startfly() else stopfly() end
-	end,
-})
-
-MovementTab:Slider({
-	Text = "Fly Speed",
-	Min = 10,
-	Max = 300,
-	Step = 1,
-	Default = config.flyspeed,
-	Flag = "FlySpeed",
-	Callback = function(value)
-		config.flyspeed = value
-	end,
-})
-
-MovementTab:Dropdown({
-	Text = "Fly Method",
-	Options = { "CFrame", "BodyVelocity", "AlignPosition" },
-	Default = config.flymethod,
-	Flag = "FlyMethod",
-	Callback = function(value)
-		config.flymethod = value
-		if config.fly then startfly() end
-	end,
-})
-
-local spinSection = MovementTab:Collapsible("Spinbot", { DefaultOpen = true })
-
-spinSection:Toggle({
-	Text = "Spinbot",
-	Default = config.spin,
-	Flag = "SpinbotEnabled",
-	Callback = function(value)
-		config.spin = value
-		update_spin_state()
-	end,
-})
-
-spinSection:Slider({
-	Text = "Spin Speed",
-	Min = 1,
-	Max = 100,
-	Step = 1,
-	Default = config.spinspeed,
-	Flag = "SpinSpeed",
-	Callback = function(value)
-		config.spinspeed = value
-	end,
-})
-
-spinSection:Dropdown({
-	Text = "Spin Method",
-	Options = { "CFrame", "BodyAngularVelocity" },
-	Default = config.spinmethod,
-	Flag = "SpinMethod",
-	Callback = function(value)
-		config.spinmethod = value
-		update_spin_state()
-	end,
-})
-
--- INTERFACE
-InterfaceTab:BoldLabel({ Text = "Appearance" })
-
-InterfaceTab:Dropdown({
-	Text = "Theme",
-	Options = {
-		"Dark", "Light", "Amoled", "Midnight", "Violet",
-		"Crimson", "Emerald", "Ocean", "Amber", "Rose",
-		"Cyber", "Slate", "Coffee",
-	},
-	Default = "Violet",
-	Flag = "UITheme",
-	Callback = function(value)
-		Menu:SetTheme(value)
-	end,
-})
-
-InterfaceTab:Slider({
-	Text = "UI Scale",
-	Min = 0.75,
-	Max = 1.35,
-	Step = 0.05,
-	Default = 1,
-	Suffix = "x",
-	Flag = "UIScale",
-	Callback = function(value)
-		Menu:SetScale(value)
-	end,
-})
-
-InterfaceTab:Divider()
-
-local utilCols = InterfaceTab:Columns({ Ratio = { 1, 1 }, Gap = 8 })
-
-utilCols:Column(1):Button({
-	Text = "Command Palette",
-	Icon = "search",
-	Callback = function()
-		Menu:OpenCommandPalette()
-	end,
-})
-
-utilCols:Column(2):Button({
-	Text = "Minimize Window",
-	Icon = "minimize-2",
-	Callback = function()
-		Menu:ToggleVisibility()
-	end,
-})
-
-InterfaceTab:Button({
-	Text = "Unload NeverStress",
-	Icon = "trash-2",
-	Callback = function()
-		config.aimbot = false
-		config.fly = false
-		config.spin = false
-		player.ws_on = false
-		esp_cfg.enabled = false
-		cross.on = false
-		reset_aim_state()
-
-		stopws()
-		stopfly()
-		update_spin_state()
-
-		for plr in pairs(esp_containers) do
-			remove_esp(plr)
-		end
-
-		for _, d in ipairs(all_drawings) do
-			pcall(function() d:Remove() end)
-		end
-		table.clear(all_drawings)
-
-		for _, c in ipairs(all_connections) do
-			if c and c.Connected then
-				c:Disconnect()
-			end
-		end
-		table.clear(all_connections)
-
-		Menu:Destroy()
-	end,
-})
-
-InterfaceTab:Label({
-	Text = "Press <b>Right Control</b> at any time to show or hide NeverStress.",
-})
-
-track_conn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then return end
-	if input.KeyCode == Enum.KeyCode.RightControl then
-		Menu:ToggleVisibility()
-	end
-end))
-
-Menu:OnDestroy(function()
-	if getgenv then
-		getgenv().__NeverStressArmenta = nil
-	end
 end)
 
-Menu:Notify({
-	Title = "NeverStress",
-	Content = "Yan DEV XD",
-	Type = "Success",
-	Duration = 4,
+notifications:create_notification({
+	name = "NeverStress",
+	info = "Loaded with all features disabled by default.",
+	lifetime = 4,
 })
