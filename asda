@@ -16,6 +16,24 @@ local lp = players.LocalPlayer
 local cam = ws.CurrentCamera
 if not lp then return end
 
+local function get_ui_parent()
+	if type(gethui) == "function" then
+		local ok, gui = pcall(gethui)
+		if ok and gui then
+			return gui
+		end
+	end
+	local ok_cg, cg = pcall(function()
+		return coregui
+	end)
+	if ok_cg and cg then
+		return cg
+	end
+	return lp:WaitForChild("PlayerGui")
+end
+
+local ui_parent = get_ui_parent()
+
 local vec2 = Vector2.new
 local vec3 = Vector3.new
 local dim2 = UDim2.new
@@ -140,7 +158,9 @@ end
 
 local function track_render_step(name, priority, fn)
 	insert(bound_render_steps, name)
-	run:BindToRenderStep(name, priority, fn)
+	pcall(function()
+		run:BindToRenderStep(name, priority, fn)
+	end)
 end
 
 local fovcircle = track_drawing(safe_drawing_new("Circle"))
@@ -1270,8 +1290,12 @@ local flags = library.flags
 local config_flags = library.config_flags
 local notifications = library.notifications
 
-local fonts = {}
-do
+local fonts = {
+	small = Font.fromEnum(Enum.Font.GothamMedium),
+	font = Font.fromEnum(Enum.Font.GothamBold),
+}
+
+pcall(function()
 	local function Register_Font(Name, Weight, Style, Asset)
 		if type(getcustomasset) ~= "function" then
 			return Font.fromEnum(Enum.Font.GothamMedium)
@@ -1304,15 +1328,21 @@ do
 		return game:HttpGet("https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/Inter_28pt-SemiBold.ttf")
 	end)
 
-	fonts = {
-		small = (ok_m and med_bytes) and Register_Font("Medium", 200, "Normal", { Id = "Medium.ttf", Font = med_bytes }) or Font.fromEnum(Enum.Font.Gotham),
-		font = (ok_s and semi_bytes) and Register_Font("SemiBold", 200, "Normal", { Id = "SemiBold.ttf", Font = semi_bytes }) or Font.fromEnum(Enum.Font.GothamBold),
-	}
-end
+	if ok_m and med_bytes and #med_bytes > 100 then
+		fonts.small = Register_Font("Medium", 200, "Normal", { Id = "Medium.ttf", Font = med_bytes })
+	end
+	if ok_s and semi_bytes and #semi_bytes > 100 then
+		fonts.font = Register_Font("SemiBold", 200, "Normal", { Id = "SemiBold.ttf", Font = semi_bytes })
+	end
+end)
 
 function library:tween(obj, properties, easing_style, time)
-	local tween = tween_service:Create(obj, TweenInfo.new(time or 0.2, easing_style or Enum.EasingStyle.Quint, Enum.EasingDirection.InOut, 0, false, 0), properties)
-	tween:Play()
+	local ok, tween = pcall(function()
+		return tween_service:Create(obj, TweenInfo.new(time or 0.2, easing_style or Enum.EasingStyle.Quint, Enum.EasingDirection.InOut, 0, false, 0), properties)
+	end)
+	if ok and tween then
+		tween:Play()
+	end
 	return tween
 end
 
@@ -1325,7 +1355,9 @@ end
 function library:create(instance, options)
 	local ins = Instance.new(instance)
 	for prop, value in pairs(options) do
-		ins[prop] = value
+		pcall(function()
+			ins[prop] = value
+		end)
 	end
 	return ins
 end
@@ -1338,7 +1370,9 @@ function library:update_theme(theme_name, new_color)
 	for prop_name, list in pairs(themes.utility[theme_name]) do
 		for _, object in ipairs(list) do
 			if object and object.Parent then
-				object[prop_name] = new_color
+				pcall(function()
+					object[prop_name] = new_color
+				end)
 			end
 		end
 	end
@@ -1504,8 +1538,8 @@ function library:load_config(config_json)
 end
 
 function library:unload_menu()
-	if library.items then library.items:Destroy() end
-	if library.other then library.other:Destroy() end
+	if library.items then pcall(function() library.items:Destroy() end) end
+	if library.other then pcall(function() library.other:Destroy() end) end
 	for _, conn in ipairs(library.connections) do
 		if conn and conn.Connected then conn:Disconnect() end
 	end
@@ -1612,17 +1646,19 @@ function library:window(properties)
 	}
 
 	library.items = library:create("ScreenGui", {
-		Parent = coregui,
-		Name = "\0",
+		Parent = ui_parent,
+		Name = "NeverStressMainGui",
 		Enabled = true,
+		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Global,
 		IgnoreGuiInset = true,
 	})
 
 	library.other = library:create("ScreenGui", {
-		Parent = coregui,
-		Name = "\0",
+		Parent = ui_parent,
+		Name = "NeverStressOverlayGui",
 		Enabled = true,
+		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		IgnoreGuiInset = true,
 	})
@@ -1741,6 +1777,9 @@ function library:window(properties)
 			bool = not library.items.Enabled
 		end
 		library.items.Enabled = bool
+		if library.other then
+			library.other.Enabled = bool
+		end
 		if not bool then
 			library:close_element()
 		end
@@ -1935,7 +1974,7 @@ function library:tab(properties)
 			library:close_element()
 		end
 
-		m_items.button.MouseButton1Down:Connect(data.open_page)
+		m_items.button.MouseButton1Click:Connect(data.open_page)
 		insert(cfg.pages, setmetatable(data, library))
 	end
 
@@ -1967,7 +2006,7 @@ function library:tab(properties)
 		library:close_element()
 	end
 
-	items.button.MouseButton1Down:Connect(cfg.open_tab)
+	items.button.MouseButton1Click:Connect(cfg.open_tab)
 	if not self.selected_tab then
 		cfg.open_tab()
 	end
@@ -2350,7 +2389,9 @@ function library:dropdown(options)
 	dd_btn.MouseButton1Click:Connect(function()
 		if cfg.open then
 			set_popup_visible(false)
-			library.current_open = nil
+			if library.current_open == cfg then
+				library.current_open = nil
+			end
 		else
 			library:close_element(cfg)
 			set_popup_visible(true)
@@ -2537,6 +2578,8 @@ function library:colorpicker(options)
 		ZIndex = 132,
 	})
 
+	local active_drag = nil
+
 	local function refresh_ui()
 		items.hue_sat.BackgroundColor3 = hsv(cfg.hue, 1, 1)
 		items.sat_val_picker.Position = dim2(cfg.sat, 0, 1 - cfg.val, 0)
@@ -2576,7 +2619,9 @@ function library:colorpicker(options)
 	local function set_visible(state)
 		cfg.open = state
 		items.colorpicker_menu.Visible = state
-		if state then
+		if not state then
+			active_drag = nil
+		else
 			local abs_p = items.colorpicker.AbsolutePosition
 			local vp_x = cam and cam.ViewportSize.X or 1280
 			local vp_y = cam and cam.ViewportSize.Y or 720
@@ -2591,7 +2636,6 @@ function library:colorpicker(options)
 	end
 	cfg.set_visible = set_visible
 
-	local active_drag = nil
 	local function update_from_pos(pos)
 		if active_drag == "sv" then
 			local sx = clamp((pos.X - items.hue_sat.AbsolutePosition.X) / math.max(1, items.hue_sat.AbsoluteSize.X), 0, 1)
@@ -2642,7 +2686,9 @@ function library:colorpicker(options)
 	items.colorpicker.MouseButton1Click:Connect(function()
 		if cfg.open then
 			set_visible(false)
-			library.current_open = nil
+			if library.current_open == cfg then
+				library.current_open = nil
+			end
 		else
 			library:close_element(cfg)
 			set_visible(true)
@@ -2895,7 +2941,7 @@ local vis_main, vis_colors = Window:tab({ name = "Visuals", tabs = { "ESP & Cros
 local move_main = Window:tab({ name = "Movement", tabs = { "Speed, Fly & Spin" } })
 
 Window:seperator({ name = "System" })
-local cfg_list_page, cfg_set_page = Window:tab({ name = "Configs", tabs = { "Profiles", "Menu & Unload" } })
+local cfg_all_page = Window:tab({ name = "Configs", tabs = { "Profiles, Load & Menu" } })
 
 -- COMBAT -> AIMBOT
 do
@@ -3130,11 +3176,11 @@ do
 	})
 end
 
--- CONFIGS & MENU CONTROLS
+-- CONFIGS (PROFILES, LOAD & MENU JUNTOS NA MESMA SEÇÃO)
 do
-	local col1 = cfg_list_page:column({ size = 1 })
-	local sec_list = col1:section({ name = "Saved Configs", size = 1 })
-	config_holder = sec_list:list({
+	local col1 = cfg_all_page:column({ size = 1 })
+	local sec_profiles = col1:section({ name = "Profiles", size = 1 })
+	config_holder = sec_profiles:list({
 		options = {},
 		flag = "config_name_list",
 		callback = function(selected_name)
@@ -3143,10 +3189,11 @@ do
 	})
 	library:update_config_list()
 
-	local col2 = cfg_list_page:column({ size = 1 })
-	local sec_io = col2:section({ name = "Config Actions", size = 1 })
-	sec_io:textbox({ name = "Config Name", default = "Default", flag = "config_name_text" })
-	sec_io:button({
+	local col2 = cfg_all_page:column({ size = 1 })
+	local sec_combined = col2:section({ name = "Configs & Menu", size = 1 })
+
+	sec_combined:textbox({ name = "Config Name", default = "Default", flag = "config_name_text" })
+	sec_combined:button({
 		name = "Save Config",
 		callback = function()
 			local cname = (flags.config_name_text and flags.config_name_text ~= "") and flags.config_name_text or "Default"
@@ -3155,7 +3202,7 @@ do
 			notifications:create_notification({ name = "Configs", info = "Saved: " .. cname })
 		end,
 	})
-	sec_io:button({
+	sec_combined:button({
 		name = "Load Config",
 		callback = function()
 			local cname = (flags.config_name_text and flags.config_name_text ~= "") and flags.config_name_text or flags.config_name_list
@@ -3165,7 +3212,7 @@ do
 			end
 		end,
 	})
-	sec_io:button({
+	sec_combined:button({
 		name = "Delete Config",
 		callback = function()
 			local cname = (flags.config_name_text and flags.config_name_text ~= "") and flags.config_name_text or flags.config_name_list
@@ -3177,9 +3224,7 @@ do
 		end,
 	})
 
-	local s_col1 = cfg_set_page:column({ size = 1 })
-	local s_sec = s_col1:section({ name = "Interface & Unload", size = 1 })
-	s_sec:colorpicker({
+	sec_combined:colorpicker({
 		name = "Menu Accent",
 		color = themes.preset.accent,
 		flag = "MenuAccent",
@@ -3187,13 +3232,13 @@ do
 			library:update_theme("accent", col)
 		end,
 	})
-	s_sec:button({
+	sec_combined:button({
 		name = "Toggle Menu (RightCtrl)",
 		callback = function()
 			Window.toggle_menu()
 		end,
 	})
-	s_sec:button({
+	sec_combined:button({
 		name = "Unload Script",
 		callback = function()
 			if getgenv and getgenv().__NeverStressMileniumCleanup then
@@ -3321,6 +3366,6 @@ end)
 
 notifications:create_notification({
 	name = "NeverStress",
-	info = "Loaded with all features disabled by default.",
+	info = "Vibecodado",
 	lifetime = 4,
 })
