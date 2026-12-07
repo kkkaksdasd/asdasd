@@ -19,16 +19,10 @@ if not lp then return end
 local function get_ui_parent()
 	if type(gethui) == "function" then
 		local ok, gui = pcall(gethui)
-		if ok and gui then
-			return gui
-		end
+		if ok and gui then return gui end
 	end
-	local ok_cg, cg = pcall(function()
-		return coregui
-	end)
-	if ok_cg and cg then
-		return cg
-	end
+	local ok_cg, cg = pcall(function() return coregui end)
+	if ok_cg and cg then return cg end
 	return lp:WaitForChild("PlayerGui")
 end
 
@@ -105,7 +99,9 @@ local esp_cfg = {
 	distance = false,
 	healthtext = false,
 	teamcheck = false,
+	teams = false,
 	use_vis_colors = false,
+	update_rate = 45,
 	maxdist = 500,
 	thickness = 1.5,
 	vis_color = rgb(0, 255, 0),
@@ -113,6 +109,25 @@ local esp_cfg = {
 	tracer_color = rgb(255, 255, 255),
 	name_color = rgb(255, 255, 255),
 }
+
+local feature_binds = {
+	esp = Enum.KeyCode.F6,
+	box = Enum.KeyCode.F7,
+	skeleton = Enum.KeyCode.F8,
+	crosshair = Enum.KeyCode.F9,
+	fly = Enum.KeyCode.V,
+	speed = Enum.KeyCode.B,
+}
+
+local function key_matches(input, key)
+	if typeof(key) ~= "EnumItem" then return false end
+	if key.EnumType == Enum.KeyCode then
+		return input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == key
+	elseif key.EnumType == Enum.UserInputType then
+		return input.UserInputType == key
+	end
+	return false
+end
 
 local cross = {
 	on = false,
@@ -150,9 +165,7 @@ local function track_drawing(obj)
 end
 
 local function track_conn(conn)
-	if conn then
-		insert(all_connections, conn)
-	end
+	if conn then insert(all_connections, conn) end
 	return conn
 end
 
@@ -225,15 +238,15 @@ ray_params.IgnoreWater = true
 
 local function check_line_of_sight(target_pos, target_char, origin)
 	if not lp.Character or not target_char then return true end
-	ray_params.FilterDescendantsInstances = { lp.Character, target_char, cam }
+	ray_params.FilterDescendantsInstances = { lp.Character, cam }
 	local dir = target_pos - origin
 	if dir.Magnitude <= 0.01 then return true end
 	local res = ws:Raycast(origin, dir, ray_params)
-	return res == nil
+	return res == nil or res.Instance:IsDescendantOf(target_char)
 end
 
 -- ==========================================
--- TARGET LOGIC & ESP CONTAINERS
+-- TARGET LOGIC & ESP CONTAINERS (CORRIGIDO PARA TELA ESTICADA)
 -- ==========================================
 local esp_containers = {}
 local char_cache = {}
@@ -247,7 +260,7 @@ local function get_char_parts(plr)
 	end
 
 	local cached = char_cache[plr]
-	if cached and cached.char == char and cached.hrp.Parent and cached.head.Parent and cached.hum.Parent then
+	if cached and cached.char == char and cached.hrp and cached.hrp.Parent and cached.head and cached.head.Parent and cached.hum and cached.hum.Parent then
 		return cached
 	end
 
@@ -259,20 +272,31 @@ local function get_char_parts(plr)
 		return nil
 	end
 
-	local foot = char:FindFirstChild("LeftFoot")
-		or char:FindFirstChild("RightFoot")
-		or char:FindFirstChild("Left Leg")
-		or char:FindFirstChild("LeftLowerLeg")
+	local bounds_parts = {}
+	for _, body_part in ipairs(char:GetDescendants()) do
+		if body_part:IsA("BasePart")
+			and not body_part:FindFirstAncestorOfClass("Accessory")
+			and not body_part:FindFirstAncestorOfClass("Tool") then
+			insert(bounds_parts, body_part)
+		end
+	end
 
 	local is_r15 = hum.RigType == Enum.HumanoidRigType.R15
+	local bone_defs = is_r15 and BonesR15 or BonesR6
+	local bone_parts = table.create(is_r15 and 14 or 5)
+	for i, pair in ipairs(bone_defs) do
+		bone_parts[i] = { char:FindFirstChild(pair[1]), char:FindFirstChild(pair[2]) }
+	end
+
 	cached = {
 		char = char,
 		hrp = hrp,
 		head = head,
 		hum = hum,
-		foot = foot,
+		bounds_parts = bounds_parts,
+		bone_parts = bone_parts,
 		is_r15 = is_r15,
-		bones = is_r15 and BonesR15 or BonesR6,
+		bones = bone_defs,
 		bone_count = is_r15 and 14 or 5,
 	}
 	char_cache[plr] = cached
@@ -280,21 +304,13 @@ local function get_char_parts(plr)
 end
 
 local function is_enemy_logic(plr, mode)
-	if mode == "Everyone" or mode == "FFA" then
-		return true
-	end
+	if mode == "Everyone" or mode == "FFA" then return true end
 	if mode == "TeamBase" then
-		if lp.Team and plr.Team and lp.Team == plr.Team then
-			return false
-		end
-		if lp.TeamColor and plr.TeamColor and lp.TeamColor == plr.TeamColor and lp.TeamColor.Name ~= "White" then
-			return false
-		end
+		if lp.Team and plr.Team and lp.Team == plr.Team then return false end
+		if lp.TeamColor and plr.TeamColor and lp.TeamColor == plr.TeamColor and lp.TeamColor.Name ~= "White" then return false end
 		local lpTeamAttr = lp:GetAttribute("Team")
 		local plrTeamAttr = plr:GetAttribute("Team")
-		if lpTeamAttr ~= nil and plrTeamAttr ~= nil and lpTeamAttr == plrTeamAttr then
-			return false
-		end
+		if lpTeamAttr ~= nil and plrTeamAttr ~= nil and lpTeamAttr == plrTeamAttr then return false end
 	end
 	return true
 end
@@ -306,6 +322,7 @@ local function hide_esp_visuals(container)
 	if container.Tracer.Visible then container.Tracer.Visible = false end
 	if container.Name.Visible then container.Name.Visible = false end
 	if container.HealthText.Visible then container.HealthText.Visible = false end
+	if container.Team.Visible then container.Team.Visible = false end
 	for _, l in ipairs(container.Skeleton) do
 		if l.Visible then l.Visible = false end
 	end
@@ -323,14 +340,10 @@ local function remove_esp(plr)
 
 	local container = esp_containers[plr]
 	if container then
-		for _, l in ipairs(container.Skeleton) do
-			pcall(function() l:Remove() end)
-		end
-		for _, key in ipairs({ "Box", "HealthBarBG", "HealthBar", "Tracer", "Name", "HealthText" }) do
+		for _, l in ipairs(container.Skeleton) do pcall(function() l:Remove() end) end
+		for _, key in ipairs({ "Box", "HealthBarBG", "HealthBar", "Tracer", "Name", "HealthText", "Team" }) do
 			local obj = container[key]
-			if obj then
-				pcall(function() obj:Remove() end)
-			end
+			if obj then pcall(function() obj:Remove() end) end
 		end
 		esp_containers[plr] = nil
 	end
@@ -378,6 +391,13 @@ local function create_esp(plr)
 	hp_txt.Outline = true
 	hp_txt.Visible = false
 
+	local team_txt = track_drawing(safe_drawing_new("Text"))
+	team_txt.Size = 12
+	team_txt.Center = true
+	team_txt.Outline = true
+	team_txt.Color = rgb(120, 190, 255)
+	team_txt.Visible = false
+
 	esp_containers[plr] = {
 		Skeleton = skeleton,
 		Box = box,
@@ -386,6 +406,7 @@ local function create_esp(plr)
 		Tracer = tracer,
 		Name = name_txt,
 		HealthText = hp_txt,
+		Team = team_txt,
 		IsVisibleCached = false,
 		LastVisCheck = 0,
 		LastNameText = "",
@@ -399,9 +420,7 @@ end
 local function format_name_with_dist(container, dist_m)
 	local show_n = esp_cfg.names
 	local show_d = esp_cfg.distance
-	if not show_n and not show_d then
-		return ""
-	end
+	if not show_n and not show_d then return "" end
 
 	if show_n == container.LastShowName
 		and show_d == container.LastShowDist
@@ -427,8 +446,28 @@ local function format_name_with_dist(container, dist_m)
 	return out
 end
 
+local function get_player_team_label(plr)
+	if plr.Team and plr.Team.Name and plr.Team.Name ~= "" then
+		return plr.Team.Name
+	end
+	local team_attr = plr:GetAttribute("Team")
+	if team_attr ~= nil and tostring(team_attr) ~= "" then
+		return tostring(team_attr)
+	end
+	if plr.TeamColor and plr.TeamColor.Name ~= "White" then
+		return plr.TeamColor.Name
+	end
+	return "Sem time"
+end
+
+local function esp_has_visuals_enabled()
+	return esp_cfg.boxes or esp_cfg.skeleton or esp_cfg.healthbar
+		or esp_cfg.tracers or esp_cfg.names or esp_cfg.distance
+		or esp_cfg.healthtext or esp_cfg.teams
+end
+
 local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
-	if not esp_cfg.enabled then
+	if not esp_cfg.enabled or not esp_has_visuals_enabled() then
 		hide_esp_visuals(container)
 		return
 	end
@@ -455,12 +494,6 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 		return
 	end
 
-	local root_s, root_on = cam:WorldToViewportPoint(root_pos)
-	if not root_on or root_s.Z <= 0 then
-		hide_esp_visuals(container)
-		return
-	end
-
 	if esp_cfg.use_vis_colors and (now - container.LastVisCheck) > 0.12 then
 		container.IsVisibleCached = check_line_of_sight(parts.hrp.Position, parts.char, cam_pos)
 		container.LastVisCheck = now
@@ -468,15 +501,39 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 
 	local active_color = (esp_cfg.use_vis_colors and container.IsVisibleCached) and esp_cfg.vis_color or esp_cfg.hid_color
 
-	local head_pos = parts.head.Position
-	local head_top = vec3(head_pos.X, head_pos.Y + (parts.head.Size.Y * 0.5) + 0.15, head_pos.Z)
-	local foot_y = parts.foot and (parts.foot.Position.Y - (parts.foot.Size.Y * 0.5)) or (root_pos.Y - 2.6)
-	local foot_bot = vec3(root_pos.X, foot_y, root_pos.Z)
+	-- Usa o bounding box calculado pelo próprio motor Roblox e projeta somente
+	-- seus 8 cantos. Evita percorrer cada BasePart em Luau a cada atualização.
+	local bounds_ok, bounds_cf, bounds_size = pcall(function()
+		return parts.char:GetBoundingBox()
+	end)
+	if not bounds_ok or not bounds_cf or not bounds_size then
+		hide_esp_visuals(container)
+		return
+	end
 
-	local top_s, top_on = cam:WorldToViewportPoint(head_top)
-	local bot_s, bot_on = cam:WorldToViewportPoint(foot_bot)
+	local half = bounds_size * 0.5
+	local min_x, min_y = math.huge, math.huge
+	local max_x, max_y = -math.huge, -math.huge
+	local projected = 0
 
-	if not top_on or not bot_on or top_s.Z <= 0 or bot_s.Z <= 0 then
+	for sx = -1, 1, 2 do
+		for sy = -1, 1, 2 do
+			for sz = -1, 1, 2 do
+				local corner = bounds_cf:PointToWorldSpace(vec3(
+					half.X * sx, half.Y * sy, half.Z * sz
+				))
+				local screen = cam:WorldToViewportPoint(corner)
+				if screen.Z > 0.05 then
+					min_x = math.min(min_x, screen.X)
+					min_y = math.min(min_y, screen.Y)
+					max_x = math.max(max_x, screen.X)
+					max_y = math.max(max_y, screen.Y)
+					projected += 1
+				end
+			end
+		end
+	end
+	if projected == 0 or min_x == math.huge or max_x == -math.huge then
 		hide_esp_visuals(container)
 		return
 	end
@@ -487,9 +544,9 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 		for i = 1, 14 do
 			local line = container.Skeleton[i]
 			if i <= bone_count then
-				local pair = bones[i]
-				local p1 = parts.char:FindFirstChild(pair[1])
-				local p2 = parts.char:FindFirstChild(pair[2])
+				local pair = parts.bone_parts[i]
+				local p1 = pair and pair[1]
+				local p2 = pair and pair[2]
 				if p1 and p2 and p1:IsA("BasePart") and p2:IsA("BasePart") then
 					local v1, on1 = cam:WorldToViewportPoint(p1.Position)
 					local v2, on2 = cam:WorldToViewportPoint(p2.Position)
@@ -515,11 +572,11 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 		end
 	end
 
-	local top_y = math.min(top_s.Y, bot_s.Y)
-	local bot_y = math.max(top_s.Y, bot_s.Y)
-	local box_h = clamp(bot_y - top_y, 6, vp_y * 2)
-	local box_w = clamp(box_h * 0.52, 4, vp_x)
-	local center_x = root_s.X
+	local top_y = min_y
+	local bot_y = max_y
+	local box_h = clamp(bot_y - top_y, 10, vp_y * 1.5)
+	local box_w = clamp(max_x - min_x, 6, vp_x * 1.5)
+	local center_x = (min_x + max_x) * 0.5
 	local box_x = center_x - (box_w * 0.5)
 
 	if esp_cfg.boxes then
@@ -588,6 +645,16 @@ local function update_esp_player(plr, container, now, cam_pos, vp_x, vp_y)
 	elseif container.HealthText.Visible then
 		container.HealthText.Visible = false
 	end
+
+	if esp_cfg.teams then
+		container.Team.Text = get_player_team_label(plr)
+		local team_offset = (esp_cfg.names or esp_cfg.distance) and 30 or 15
+		container.Team.Position = vec2(center_x, top_y - team_offset)
+		container.Team.Color = (plr.TeamColor and plr.TeamColor.Color) or rgb(120, 190, 255)
+		if not container.Team.Visible then container.Team.Visible = true end
+	elseif container.Team.Visible then
+		container.Team.Visible = false
+	end
 end
 
 local function update_esp_all(now, cam_pos, vp_x, vp_y)
@@ -600,9 +667,7 @@ local function on_player_added(plr)
 	if plr == lp then return end
 	create_esp(plr)
 
-	local c1 = plr.CharacterAdded:Connect(function()
-		char_cache[plr] = nil
-	end)
+	local c1 = plr.CharacterAdded:Connect(function() char_cache[plr] = nil end)
 	local c2 = plr.CharacterRemoving:Connect(function()
 		char_cache[plr] = nil
 		local container = esp_containers[plr]
@@ -613,9 +678,7 @@ end
 
 track_conn(players.PlayerAdded:Connect(on_player_added))
 track_conn(players.PlayerRemoving:Connect(remove_esp))
-for _, p in ipairs(players:GetPlayers()) do
-	on_player_added(p)
-end
+for _, p in ipairs(players:GetPlayers()) do on_player_added(p) end
 
 -- ==========================================
 -- FOV & CROSSHAIR
@@ -634,14 +697,10 @@ local function drawfov(vp_x, vp_y)
 end
 
 local function set_cross_visible(state)
-	for _, l in pairs(chlines) do
-		if l.Visible ~= state then l.Visible = state end
-	end
+	for _, l in pairs(chlines) do if l.Visible ~= state then l.Visible = state end end
 	if chdot.Visible ~= state then chdot.Visible = state end
 	if not state then
-		for _, l in pairs(choutline) do
-			if l.Visible then l.Visible = false end
-		end
+		for _, l in pairs(choutline) do if l.Visible then l.Visible = false end end
 	end
 end
 
@@ -702,9 +761,7 @@ local function drawcross(vp_x, vp_y)
 		choutline.right.Thickness = 3
 		choutline.right.Visible = true
 	else
-		for _, l in pairs(choutline) do
-			if l.Visible then l.Visible = false end
-		end
+		for _, l in pairs(choutline) do if l.Visible then l.Visible = false end end
 	end
 
 	chlines.top.From = vec2(cx, cy - g)
@@ -746,9 +803,7 @@ local toggled = false
 
 local function normalize_aim_key(raw)
 	if typeof(raw) == "EnumItem" then
-		if raw.EnumType == Enum.KeyCode or raw.EnumType == Enum.UserInputType then
-			return raw
-		end
+		if raw.EnumType == Enum.KeyCode or raw.EnumType == Enum.UserInputType then return raw end
 	elseif type(raw) == "string" then
 		local clean = raw:gsub("^Enum%.KeyCode%.", ""):gsub("^Enum%.UserInputType%.", "")
 		local kc = Enum.KeyCode[clean]
@@ -760,9 +815,7 @@ local function normalize_aim_key(raw)
 end
 
 local function matches_aim_input(input, bind)
-	if not bind or typeof(bind) ~= "EnumItem" then
-		return input.UserInputType == Enum.UserInputType.MouseButton2
-	end
+	if not bind or typeof(bind) ~= "EnumItem" then return input.UserInputType == Enum.UserInputType.MouseButton2 end
 	if bind.EnumType == Enum.KeyCode then
 		return input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == bind
 	elseif bind.EnumType == Enum.UserInputType then
@@ -837,9 +890,7 @@ local function gettarget(cam_pos, center)
 		local dwx = anchor_pos.X - cam_pos.X
 		local dwy = anchor_pos.Y - cam_pos.Y
 		local dwz = anchor_pos.Z - cam_pos.Z
-		if (dwx * dwx + dwy * dwy + dwz * dwz) > max_d_sq then
-			continue
-		end
+		if (dwx * dwx + dwy * dwy + dwz * dwz) > max_d_sq then continue end
 
 		local part = nil
 		local d_sq = math.huge
@@ -893,7 +944,8 @@ local function shoot(part, char, dt)
 	local look = CFrame.lookAt(cam_pos, pos)
 
 	if config.aimmethod == "Mouse" then
-		local screen, on = cam:WorldToViewportPoint(pos)
+		-- GetMouseLocation usa coordenadas de tela; WorldToScreenPoint inclui o inset da GUI.
+		local screen, on = cam:WorldToScreenPoint(pos)
 		if not on or screen.Z <= 0 then return end
 
 		local mouse_pos = uis:GetMouseLocation()
@@ -948,22 +1000,10 @@ end))
 -- MOVEMENT (WALKSPEED / FLY / SPIN)
 -- ==========================================
 local function stopws()
-	if player.ws_conn then
-		player.ws_conn:Disconnect()
-		player.ws_conn = nil
-	end
-	if player.ws_bv then
-		player.ws_bv:Destroy()
-		player.ws_bv = nil
-	end
-	if player.ws_align then
-		player.ws_align:Destroy()
-		player.ws_align = nil
-	end
-	if player.ws_attach then
-		player.ws_attach:Destroy()
-		player.ws_attach = nil
-	end
+	if player.ws_conn then player.ws_conn:Disconnect(); player.ws_conn = nil end
+	if player.ws_bv then player.ws_bv:Destroy(); player.ws_bv = nil end
+	if player.ws_align then player.ws_align:Destroy(); player.ws_align = nil end
+	if player.ws_attach then player.ws_attach:Destroy(); player.ws_attach = nil end
 end
 
 local function startws()
@@ -1051,11 +1091,34 @@ local function applyws()
 end
 
 local fly_conn = nil
+local fly_objects = {}
+local fly_humanoid = nil
+local fly_previous_states = nil
+
+local function track_fly_object(object)
+	insert(fly_objects, object)
+	return object
+end
+
 local function stopfly()
-	if fly_conn then
-		fly_conn:Disconnect()
-		fly_conn = nil
+	if fly_conn then fly_conn:Disconnect(); fly_conn = nil end
+	for i = #fly_objects, 1, -1 do
+		local object = fly_objects[i]
+		if object then pcall(function() object:Destroy() end) end
+		fly_objects[i] = nil
 	end
+
+	if fly_humanoid and fly_humanoid.Parent and fly_previous_states then
+		pcall(function()
+			fly_humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, fly_previous_states.FallingDown)
+			fly_humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, fly_previous_states.Ragdoll)
+			if fly_humanoid.Health > 0 and fly_humanoid:GetState() == Enum.HumanoidStateType.Swimming then
+				fly_humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end)
+	end
+	fly_humanoid = nil
+	fly_previous_states = nil
 end
 
 local function get_fly_dir()
@@ -1077,9 +1140,10 @@ local function startfly()
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	if not hum or not root then return end
+	fly_humanoid = hum
 
 	if config.flymethod == "BodyVelocity" then
-		local bv = Instance.new("BodyVelocity")
+		local bv = track_fly_object(Instance.new("BodyVelocity"))
 		bv.MaxForce = vec3(math.huge, math.huge, math.huge)
 		bv.Velocity = vec3(0, 0, 0)
 		bv.Parent = root
@@ -1093,10 +1157,10 @@ local function startfly()
 			bv.Velocity = get_fly_dir() * config.flyspeed
 		end)
 	elseif config.flymethod == "AlignPosition" then
-		local attach = Instance.new("Attachment")
+		local attach = track_fly_object(Instance.new("Attachment"))
 		attach.Parent = root
 
-		local align = Instance.new("AlignPosition")
+		local align = track_fly_object(Instance.new("AlignPosition"))
 		align.Mode = Enum.PositionAlignmentMode.OneAttachment
 		align.Attachment0 = attach
 		align.MaxForce = math.huge
@@ -1114,6 +1178,10 @@ local function startfly()
 			align.Position = root.Position + (get_fly_dir() * config.flyspeed * dt)
 		end)
 	else
+		fly_previous_states = {
+			FallingDown = hum:GetStateEnabled(Enum.HumanoidStateType.FallingDown),
+			Ragdoll = hum:GetStateEnabled(Enum.HumanoidStateType.Ragdoll),
+		}
 		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 		hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 		hum:ChangeState(Enum.HumanoidStateType.Swimming)
@@ -1156,14 +1224,13 @@ local function update_spin_state()
 				end
 				bav.AngularVelocity = vec3(0, config.spinspeed, 0)
 			else
+				local bav = part:FindFirstChild("SpinBAV")
+				if bav then bav:Destroy() end
 				part.CFrame = part.CFrame * CFrame.Angles(0, math.rad(config.spinspeed) * dt, 0)
 			end
 		end)
 	elseif not config.spin then
-		if spin_conn then
-			spin_conn:Disconnect()
-			spin_conn = nil
-		end
+		if spin_conn then spin_conn:Disconnect(); spin_conn = nil end
 		local char = lp.Character
 		local part = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso"))
 		local bav = part and part:FindFirstChild("SpinBAV")
@@ -1177,11 +1244,10 @@ local function charload(char)
 		if not hum then return end
 		task.wait(0.1)
 		stopfly()
+		player.default_walk = hum.WalkSpeed
 		applyws()
 		update_spin_state()
-		if config.fly then
-			startfly()
-		end
+		if config.fly then startfly() end
 	end)
 end
 
@@ -1191,9 +1257,7 @@ track_conn(lp.CharacterAdded:Connect(charload))
 -- ==========================================
 -- MILENIUM LIBRARY INIT
 -- ==========================================
-local function safe_makefolder(p)
-	if type(makefolder) == "function" then pcall(makefolder, p) end
-end
+local function safe_makefolder(p) if type(makefolder) == "function" then pcall(makefolder, p) end end
 local function safe_isfile(p)
 	if type(isfile) == "function" then
 		local ok, res = pcall(isfile, p)
@@ -1201,12 +1265,8 @@ local function safe_isfile(p)
 	end
 	return false
 end
-local function safe_writefile(p, d)
-	if type(writefile) == "function" then pcall(writefile, p, d) end
-end
-local function safe_delfile(p)
-	if type(delfile) == "function" then pcall(delfile, p) end
-end
+local function safe_writefile(p, d) if type(writefile) == "function" then pcall(writefile, p, d) end end
+local function safe_delfile(p) if type(delfile) == "function" then pcall(delfile, p) end end
 local function safe_readfile(p)
 	if type(readfile) == "function" then
 		local ok, res = pcall(readfile, p)
@@ -1224,10 +1284,7 @@ end
 
 getgenv().library = {
 	directory = "milenium",
-	folders = {
-		"/fonts",
-		"/configs",
-	},
+	folders = { "/fonts", "/configs" },
 	flags = {},
 	config_flags = {},
 	connections = {},
@@ -1236,9 +1293,7 @@ getgenv().library = {
 }
 
 local themes = {
-	preset = {
-		accent = rgb(155, 150, 219),
-	},
+	preset = { accent = rgb(155, 150, 219) },
 	utility = {
 		accent = {
 			BackgroundColor3 = {},
@@ -1297,36 +1352,19 @@ local fonts = {
 
 pcall(function()
 	local function Register_Font(Name, Weight, Style, Asset)
-		if type(getcustomasset) ~= "function" then
-			return Font.fromEnum(Enum.Font.GothamMedium)
-		end
-		if not safe_isfile(Asset.Id) then
-			safe_writefile(Asset.Id, Asset.Font)
-		end
-		if safe_isfile(Name .. ".font") then
-			safe_delfile(Name .. ".font")
-		end
+		if type(getcustomasset) ~= "function" then return Font.fromEnum(Enum.Font.GothamMedium) end
+		if not safe_isfile(Asset.Id) then safe_writefile(Asset.Id, Asset.Font) end
+		if safe_isfile(Name .. ".font") then safe_delfile(Name .. ".font") end
 		local Data = {
 			name = Name,
-			faces = {
-				{
-					name = "Normal",
-					weight = Weight,
-					style = Style,
-					assetId = getcustomasset(Asset.Id),
-				},
-			},
+			faces = { { name = "Normal", weight = Weight, style = Style, assetId = getcustomasset(Asset.Id) } },
 		}
 		safe_writefile(Name .. ".font", http_service:JSONEncode(Data))
 		return Font.new(getcustomasset(Name .. ".font"), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
 	end
 
-	local ok_m, med_bytes = pcall(function()
-		return game:HttpGet("https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/Inter_28pt-Medium.ttf")
-	end)
-	local ok_s, semi_bytes = pcall(function()
-		return game:HttpGet("https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/Inter_28pt-SemiBold.ttf")
-	end)
+	local ok_m, med_bytes = pcall(function() return game:HttpGet("https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/Inter_28pt-Medium.ttf") end)
+	local ok_s, semi_bytes = pcall(function() return game:HttpGet("https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/Inter_28pt-SemiBold.ttf") end)
 
 	if ok_m and med_bytes and #med_bytes > 100 then
 		fonts.small = Register_Font("Medium", 200, "Normal", { Id = "Medium.ttf", Font = med_bytes })
@@ -1340,9 +1378,7 @@ function library:tween(obj, properties, easing_style, time)
 	local ok, tween = pcall(function()
 		return tween_service:Create(obj, TweenInfo.new(time or 0.2, easing_style or Enum.EasingStyle.Quint, Enum.EasingDirection.InOut, 0, false, 0), properties)
 	end)
-	if ok and tween then
-		tween:Play()
-	end
+	if ok and tween then tween:Play() end
 	return tween
 end
 
@@ -1355,9 +1391,7 @@ end
 function library:create(instance, options)
 	local ins = Instance.new(instance)
 	for prop, value in pairs(options) do
-		pcall(function()
-			ins[prop] = value
-		end)
+		pcall(function() ins[prop] = value end)
 	end
 	return ins
 end
@@ -1370,9 +1404,7 @@ function library:update_theme(theme_name, new_color)
 	for prop_name, list in pairs(themes.utility[theme_name]) do
 		for _, object in ipairs(list) do
 			if object and object.Parent then
-				pcall(function()
-					object[prop_name] = new_color
-				end)
+				pcall(function() object[prop_name] = new_color end)
 			end
 		end
 	end
@@ -1387,9 +1419,7 @@ end
 function library:close_element(new_path)
 	local open_element = library.current_open
 	if open_element and new_path ~= open_element then
-		if open_element.set_visible then
-			open_element.set_visible(false)
-		end
+		if open_element.set_visible then open_element.set_visible(false) end
 		open_element.open = false
 	end
 	if new_path ~= open_element then
@@ -1421,22 +1451,17 @@ function library:draggify(frame)
 	end)
 
 	frame.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging = false
-		end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
 	end)
 
 	library:connection(uis.InputChanged, function(input)
 		if dragging and input.UserInputType == Enum.UserInputType.MouseMovement and start_input then
 			local vp_x = cam and cam.ViewportSize.X or 1280
 			local vp_y = cam and cam.ViewportSize.Y or 720
-			local next_pos = dim2(
-				0,
-				clamp(start_pos.X.Offset + (input.Position.X - start_input.X), 0, math.max(0, vp_x - frame.Size.X.Offset)),
-				0,
-				clamp(start_pos.Y.Offset + (input.Position.Y - start_input.Y), 0, math.max(0, vp_y - frame.Size.Y.Offset))
+			frame.Position = dim2(
+				0, clamp(start_pos.X.Offset + (input.Position.X - start_input.X), 0, math.max(0, vp_x - frame.Size.X.Offset)),
+				0, clamp(start_pos.Y.Offset + (input.Position.Y - start_input.Y), 0, math.max(0, vp_y - frame.Size.Y.Offset))
 			)
-			frame.Position = next_pos
 			library:close_element()
 		end
 	end)
@@ -1464,9 +1489,7 @@ function library:resizify(frame)
 	end)
 
 	handle.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			resizing = false
-		end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then resizing = false end
 	end)
 
 	library:connection(uis.InputChanged, function(input)
@@ -1474,10 +1497,8 @@ function library:resizify(frame)
 			local vp_x = cam and cam.ViewportSize.X or 1280
 			local vp_y = cam and cam.ViewportSize.Y or 720
 			frame.Size = dim2(
-				0,
-				clamp(start_size.X.Offset + (input.Position.X - start_input.X), og_size.X.Offset, vp_x),
-				0,
-				clamp(start_size.Y.Offset + (input.Position.Y - start_input.Y), og_size.Y.Offset, vp_y)
+				0, clamp(start_size.X.Offset + (input.Position.X - start_input.X), og_size.X.Offset, vp_x),
+				0, clamp(start_size.Y.Offset + (input.Position.Y - start_input.Y), og_size.Y.Offset, vp_y)
 			)
 		end
 	end)
@@ -1486,9 +1507,7 @@ end
 function library:convert_enum(enum_str)
 	local enum_table = Enum
 	for part in string.gmatch(tostring(enum_str), "[%w_]+") do
-		if part ~= "Enum" and enum_table then
-			enum_table = enum_table[part]
-		end
+		if part ~= "Enum" and enum_table then enum_table = enum_table[part] end
 	end
 	return enum_table
 end
@@ -1519,9 +1538,7 @@ function library:get_config()
 end
 
 function library:load_config(config_json)
-	local ok, decoded = pcall(function()
-		return http_service:JSONDecode(config_json)
-	end)
+	local ok, decoded = pcall(function() return http_service:JSONDecode(config_json) end)
 	if not ok or type(decoded) ~= "table" then return end
 	for k, v in pairs(decoded) do
 		if k ~= "config_name_list" then
@@ -1628,9 +1645,7 @@ function notifications:create_notification(options)
 
 	task.delay(cfg.lifetime, function()
 		notifications.notifs[idx] = nil
-		if items.notification and items.notification.Parent then
-			items.notification:Destroy()
-		end
+		if items.notification and items.notification.Parent then items.notification:Destroy() end
 		notifications:refresh_notifs()
 	end)
 end
@@ -1773,16 +1788,10 @@ function library:window(properties)
 	library:resizify(items.main)
 
 	function cfg.toggle_menu(bool)
-		if bool == nil then
-			bool = not library.items.Enabled
-		end
+		if bool == nil then bool = not library.items.Enabled end
 		library.items.Enabled = bool
-		if library.other then
-			library.other.Enabled = bool
-		end
-		if not bool then
-			library:close_element()
-		end
+		if library.other then library.other.Enabled = bool end
+		if not bool then library:close_element() end
 	end
 
 	return setmetatable(cfg, library)
@@ -1806,11 +1815,17 @@ end
 
 function library:column(properties)
 	local cfg = { items = {}, size = properties.size or 1 }
-	cfg.items.column = library:create("Frame", {
+	cfg.items.column = library:create("ScrollingFrame", {
 		Parent = self.parent or self.items.tab_parent,
 		BackgroundTransparency = 1,
 		Size = dim2(0, 0, cfg.size, 0),
 		BorderSizePixel = 0,
+		Active = true,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 2,
+		ScrollBarImageColor3 = rgb(55, 55, 60),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = dim2(0, 0, 0, 0),
 	})
 	library:create("UIListLayout", {
 		Parent = cfg.items.column,
@@ -1978,9 +1993,7 @@ function library:tab(properties)
 		insert(cfg.pages, setmetatable(data, library))
 	end
 
-	if cfg.pages[1] then
-		cfg.pages[1].open_page()
-	end
+	if cfg.pages[1] then cfg.pages[1].open_page() end
 
 	function cfg.open_tab()
 		local prev_tab = self.selected_tab
@@ -2007,9 +2020,7 @@ function library:tab(properties)
 	end
 
 	items.button.MouseButton1Click:Connect(cfg.open_tab)
-	if not self.selected_tab then
-		cfg.open_tab()
-	end
+	if not self.selected_tab then cfg.open_tab() end
 
 	return unpack(cfg.pages)
 end
@@ -2024,7 +2035,8 @@ function library:section(properties)
 	local items = cfg.items
 	items.outline = library:create("Frame", {
 		Parent = self.items.column,
-		Size = dim2(1, 0, cfg.size, 0),
+		Size = dim2(1, 0, 0, 58),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		BorderSizePixel = 0,
 		BackgroundColor3 = rgb(25, 25, 29),
 	})
@@ -2033,7 +2045,8 @@ function library:section(properties)
 	items.inline = library:create("Frame", {
 		Parent = items.outline,
 		Position = dim2(0, 1, 0, 1),
-		Size = dim2(1, -2, 1, -2),
+		Size = dim2(1, -2, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		BorderSizePixel = 0,
 		BackgroundColor3 = rgb(20, 20, 22),
 	})
@@ -2066,7 +2079,8 @@ function library:section(properties)
 		ScrollBarThickness = 2,
 		Parent = items.inline,
 		Position = dim2(0, 0, 0, 34),
-		Size = dim2(1, 0, 1, -36),
+		Size = dim2(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		CanvasSize = dim2(0, 0, 0, 0),
@@ -2355,9 +2369,7 @@ function library:dropdown(options)
 		b.MouseButton1Click:Connect(function()
 			cfg.set(opt_name)
 			set_popup_visible(false)
-			if library.current_open == cfg then
-				library.current_open = nil
-			end
+			if library.current_open == cfg then library.current_open = nil end
 		end)
 	end
 
@@ -2389,9 +2401,7 @@ function library:dropdown(options)
 	dd_btn.MouseButton1Click:Connect(function()
 		if cfg.open then
 			set_popup_visible(false)
-			if library.current_open == cfg then
-				library.current_open = nil
-			end
+			if library.current_open == cfg then library.current_open = nil end
 		else
 			library:close_element(cfg)
 			set_popup_visible(true)
@@ -2593,9 +2603,7 @@ function library:colorpicker(options)
 		cfg.hue = clamp(h, 0, 1)
 		cfg.sat = clamp(s, 0, 1)
 		cfg.val = clamp(v, 0, 1)
-		if type(a) == "number" then
-			cfg.alpha = clamp(a, 0, 1)
-		end
+		if type(a) == "number" then cfg.alpha = clamp(a, 0, 1) end
 		cfg.color = hsv(cfg.hue, cfg.sat, cfg.val)
 		flags[cfg.flag] = { Color = cfg.color, Transparency = cfg.alpha }
 		refresh_ui()
@@ -2608,9 +2616,7 @@ function library:colorpicker(options)
 			cfg.hue, cfg.sat, cfg.val = nh, ns, nv
 			cfg.color = new_color
 		end
-		if type(new_alpha) == "number" then
-			cfg.alpha = clamp(new_alpha, 0, 1)
-		end
+		if type(new_alpha) == "number" then cfg.alpha = clamp(new_alpha, 0, 1) end
 		flags[cfg.flag] = { Color = cfg.color, Transparency = cfg.alpha }
 		refresh_ui()
 		cfg.callback(cfg.color, cfg.alpha)
@@ -2627,9 +2633,7 @@ function library:colorpicker(options)
 			local vp_y = cam and cam.ViewportSize.Y or 720
 			local x_pos = clamp(abs_p.X - 188, 10, math.max(10, vp_x - 222))
 			local y_pos = abs_p.Y + 22
-			if y_pos + 164 > vp_y - 10 then
-				y_pos = math.max(10, abs_p.Y - 170)
-			end
+			if y_pos + 164 > vp_y - 10 then y_pos = math.max(10, abs_p.Y - 170) end
 			items.colorpicker_menu.Position = dim2(0, x_pos, 0, y_pos)
 			refresh_ui()
 		end
@@ -2686,9 +2690,7 @@ function library:colorpicker(options)
 	items.colorpicker.MouseButton1Click:Connect(function()
 		if cfg.open then
 			set_visible(false)
-			if library.current_open == cfg then
-				library.current_open = nil
-			end
+			if library.current_open == cfg then library.current_open = nil end
 		else
 			library:close_element(cfg)
 			set_visible(true)
@@ -2753,9 +2755,7 @@ function library:keybind(options)
 
 	function cfg.set(input_val)
 		if type(input_val) == "table" then
-			if input_val.key then
-				cfg.key = type(input_val.key) == "string" and library:convert_enum(input_val.key) or input_val.key
-			end
+			if input_val.key then cfg.key = type(input_val.key) == "string" and library:convert_enum(input_val.key) or input_val.key end
 			if input_val.mode then cfg.mode = input_val.mode end
 			if input_val.active ~= nil then cfg.active = input_val.active end
 		elseif typeof(input_val) == "EnumItem" then
@@ -2777,12 +2777,7 @@ function library:keybind(options)
 		if gp then return end
 		if cfg.listening then
 			cfg.listening = false
-			local picked
-			if input.UserInputType == Enum.UserInputType.Keyboard then
-				picked = input.KeyCode
-			else
-				picked = input.UserInputType
-			end
+			local picked = (input.UserInputType == Enum.UserInputType.Keyboard) and input.KeyCode or input.UserInputType
 			cfg.set(picked)
 		end
 	end)
@@ -3087,10 +3082,15 @@ do
 	sec_esp:toggle({ name = "Health Bar (2D)", default = false, flag = "ESPHealthBar", callback = function(v) esp_cfg.healthbar = v end })
 	sec_esp:toggle({ name = "Tracers", default = false, flag = "ESPTracers", callback = function(v) esp_cfg.tracers = v end })
 	sec_esp:toggle({ name = "Player Names", default = false, flag = "ESPNames", callback = function(v) esp_cfg.names = v end })
+	sec_esp:toggle({ name = "Player Teams", default = false, flag = "ESPTeams", callback = function(v) esp_cfg.teams = v end })
 	sec_esp:toggle({ name = "Distance (Beside Nick)", default = false, flag = "ESPDistance", callback = function(v) esp_cfg.distance = v end })
 	sec_esp:toggle({ name = "Health Text", default = false, flag = "ESPHealthText", callback = function(v) esp_cfg.healthtext = v end })
 	sec_esp:slider({ name = "Max Distance", min = 50, max = 3000, interval = 25, default = esp_cfg.maxdist, flag = "ESPMaxDist", callback = function(v) esp_cfg.maxdist = v end })
 	sec_esp:slider({ name = "Line Thickness", min = 1, max = 6, interval = 0.5, default = esp_cfg.thickness, flag = "ESPThickness", callback = function(v) esp_cfg.thickness = v end })
+	sec_esp:slider({ name = "ESP Refresh Rate", min = 20, max = 60, interval = 5, default = esp_cfg.update_rate, flag = "ESPRefreshRate", callback = function(v) esp_cfg.update_rate = v end })
+	sec_esp:keybind({ name = "ESP Toggle Bind", key = feature_binds.esp, flag = "BindESP", callback = function(k) if typeof(k) == "EnumItem" then feature_binds.esp = k end end })
+	sec_esp:keybind({ name = "Box Toggle Bind", key = feature_binds.box, flag = "BindESPBox", callback = function(k) if typeof(k) == "EnumItem" then feature_binds.box = k end end })
+	sec_esp:keybind({ name = "Skeleton Toggle Bind", key = feature_binds.skeleton, flag = "BindESPSkeleton", callback = function(k) if typeof(k) == "EnumItem" then feature_binds.skeleton = k end end })
 
 	local col2 = vis_main:column({ size = 1 })
 	local sec_ch = col2:section({ name = "Crosshair", size = 1 })
@@ -3101,6 +3101,7 @@ do
 	sec_ch:slider({ name = "Crosshair Gap", min = 0, max = 30, interval = 1, default = cross.gap, flag = "CrosshairGap", callback = function(v) cross.gap = v; ch_dirty = true end })
 	sec_ch:slider({ name = "Dot Size", min = 0, max = 10, interval = 1, default = cross.dotsize, flag = "CrosshairDotSize", callback = function(v) cross.dotsize = v; ch_dirty = true end })
 	sec_ch:colorpicker({ name = "Crosshair Color", color = cross.color, flag = "CrosshairColor", callback = function(col) cross.color = col; ch_dirty = true end })
+	sec_ch:keybind({ name = "Crosshair Toggle Bind", key = feature_binds.crosshair, flag = "BindCrosshair", callback = function(k) if typeof(k) == "EnumItem" then feature_binds.crosshair = k end end })
 end
 
 -- VISUALS -> COLORS
@@ -3148,6 +3149,8 @@ do
 		end,
 	})
 	sec_spd:slider({ name = "Fly Speed", min = 10, max = 300, interval = 1, default = config.flyspeed, flag = "FlySpeed", callback = function(v) config.flyspeed = v end })
+	sec_spd:keybind({ name = "Fly Toggle Bind", key = feature_binds.fly, flag = "BindFly", callback = function(k) if typeof(k) == "EnumItem" then feature_binds.fly = k end end })
+	sec_spd:keybind({ name = "WalkSpeed Toggle Bind", key = feature_binds.speed, flag = "BindWalkSpeed", callback = function(k) if typeof(k) == "EnumItem" then feature_binds.speed = k end end })
 	sec_spd:dropdown({
 		name = "Fly Method",
 		items = { "CFrame", "BodyVelocity", "AlignPosition" },
@@ -3176,7 +3179,7 @@ do
 	})
 end
 
--- CONFIGS (PROFILES, LOAD & MENU JUNTOS NA MESMA SEÇÃO)
+-- CONFIGS (PROFILES, LOAD & MENU)
 do
 	local col1 = cfg_all_page:column({ size = 1 })
 	local sec_profiles = col1:section({ name = "Profiles", size = 1 })
@@ -3228,15 +3231,11 @@ do
 		name = "Menu Accent",
 		color = themes.preset.accent,
 		flag = "MenuAccent",
-		callback = function(col)
-			library:update_theme("accent", col)
-		end,
+		callback = function(col) library:update_theme("accent", col) end,
 	})
 	sec_combined:button({
 		name = "Toggle Menu (RightCtrl)",
-		callback = function()
-			Window.toggle_menu()
-		end,
+		callback = function() Window.toggle_menu() end,
 	})
 	sec_combined:button({
 		name = "Unload Script",
@@ -3265,12 +3264,8 @@ getgenv().__NeverStressMileniumCleanup = function()
 	end
 	table.clear(bound_render_steps)
 
-	for plr in pairs(esp_containers) do
-		remove_esp(plr)
-	end
-	for _, d in ipairs(all_drawings) do
-		pcall(function() d:Remove() end)
-	end
+	for plr in pairs(esp_containers) do remove_esp(plr) end
+	for _, d in ipairs(all_drawings) do pcall(function() d:Remove() end) end
 	table.clear(all_drawings)
 
 	for _, c in ipairs(all_connections) do
@@ -3283,8 +3278,26 @@ end
 
 track_conn(uis.InputBegan:Connect(function(input, gp)
 	if gp then return end
-	if input.KeyCode == Enum.KeyCode.RightControl then
-		Window.toggle_menu()
+	if input.KeyCode == Enum.KeyCode.RightControl then Window.toggle_menu() end
+
+	if key_matches(input, feature_binds.esp) then
+		esp_cfg.enabled = not esp_cfg.enabled
+		if not esp_cfg.enabled then
+			for _, container in pairs(esp_containers) do hide_esp_visuals(container) end
+		end
+	elseif key_matches(input, feature_binds.box) then
+		esp_cfg.boxes = not esp_cfg.boxes
+	elseif key_matches(input, feature_binds.skeleton) then
+		esp_cfg.skeleton = not esp_cfg.skeleton
+	elseif key_matches(input, feature_binds.crosshair) then
+		cross.on = not cross.on
+		ch_dirty = true
+	elseif key_matches(input, feature_binds.fly) then
+		config.fly = not config.fly
+		if config.fly then startfly() else stopfly() end
+	elseif key_matches(input, feature_binds.speed) then
+		player.ws_on = not player.ws_on
+		applyws()
 	end
 end))
 
@@ -3295,12 +3308,12 @@ local init_vp = cam and cam.ViewportSize or vec2(1280, 720)
 drawfov(init_vp.X, init_vp.Y)
 
 local target_tick = 0
+local esp_update_tick = 0
+local esp_was_enabled = false
 
 track_conn(run.RenderStepped:Connect(function(dt)
 	local current_cam = ws.CurrentCamera
-	if current_cam and current_cam ~= cam then
-		cam = current_cam
-	end
+	if current_cam and current_cam ~= cam then cam = current_cam end
 	if not cam then return end
 
 	local now = os.clock()
@@ -3308,22 +3321,33 @@ track_conn(run.RenderStepped:Connect(function(dt)
 	local vp_x, vp_y = vp.X, vp.Y
 	local cam_pos = cam.CFrame.Position
 
+	drawfov(vp_x, vp_y)
 	if config.fov then
 		if not fovcircle.Visible then fovcircle.Visible = true end
-		drawfov(vp_x, vp_y)
 	elseif fovcircle.Visible then
 		fovcircle.Visible = false
 	end
 
 	drawcross(vp_x, vp_y)
-	update_esp_all(now, cam_pos, vp_x, vp_y)
+
+	if esp_cfg.enabled and esp_has_visuals_enabled() then
+		esp_was_enabled = true
+		local refresh_rate = clamp(esp_cfg.update_rate or 45, 20, 60)
+		if (now - esp_update_tick) >= (1 / refresh_rate) then
+			esp_update_tick = now
+			update_esp_all(now, cam_pos, vp_x, vp_y)
+		end
+	elseif esp_was_enabled then
+		esp_was_enabled = false
+		for _, container in pairs(esp_containers) do
+			hide_esp_visuals(container)
+		end
+	end
 end))
 
 track_render_step("NeverStressAimCameraStep", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local current_cam = ws.CurrentCamera
-	if current_cam and current_cam ~= cam then
-		cam = current_cam
-	end
+	if current_cam and current_cam ~= cam then cam = current_cam end
 	if not cam then return end
 
 	local now = os.clock()
